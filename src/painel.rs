@@ -10,8 +10,8 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
-const L: f32 = 420.0;
-const A: f32 = 716.0;
+pub const L: f32 = 420.0;
+pub const A: f32 = 716.0;
 /// Botões do rodapé: x, y, largura e altura.
 const RELATO: [f32; 4] = [116.0, 670.0, 106.0, 32.0];
 const BUSCA: [f32; 4] = [230.0, 670.0, 170.0, 32.0];

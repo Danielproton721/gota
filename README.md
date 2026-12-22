@@ -1,126 +1,152 @@
-# Gota
+<p align="center">
+  <img src="docs/logo.png" width="112" alt="Ícone do Gota: uma gota de vidro entortando listras">
+</p>
 
-Widgets de vidro para a área de trabalho do Windows, em Rust + Direct3D 11. Relógio, calendário, desempenho e música num vidro que entorta o que está atrás e abre a luz em cores nas quinas.
+<h1 align="center">Gota</h1>
 
-**[Site e download](https://gota-widgets.vercel.app)** · Windows 11, 64 bits · instalador de 1 MB
+<p align="center">
+  <strong>Widgets de vidro para a área de trabalho do Windows, em Rust.</strong><br>
+  Relógio, calendário, desempenho e música num vidro que entorta o que está atrás<br>e abre a luz em cores nas quinas.
+</p>
 
-![Widgets do Gota no tema Liquid Glass, sobre um papel de parede de listras](site/img/liquid.webp)
-![Os mesmos widgets no tema Windows Vista, sobre um campo verde](site/img/vista.webp)
+<p align="center">
+  <a href="https://github.com/Danielproton721/gota/releases/latest"><img src="https://img.shields.io/github/v/release/Danielproton721/gota?style=flat-square&label=vers%C3%A3o&labelColor=2a2a2c&color=e8e8ea" alt="Última versão"></a>
+  <img src="https://img.shields.io/badge/Windows%2011-64%20bits-e8e8ea?style=flat-square&labelColor=2a2a2c" alt="Windows 11, 64 bits">
+  <img src="https://img.shields.io/badge/Rust-Direct3D%2011-e8e8ea?style=flat-square&labelColor=2a2a2c&logo=rust&logoColor=white" alt="Feito em Rust, com Direct3D 11">
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/licen%C3%A7a-n%C3%A3o%20comercial-e8e8ea?style=flat-square&labelColor=2a2a2c" alt="Licença não comercial"></a>
+</p>
 
-## Licença
+<p align="center">
+  <a href="#baixar"><strong>Baixar</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://gota-widgets.vercel.app">Site</a>
+  &nbsp;·&nbsp;
+  <a href="#como-fica">Prints</a>
+  &nbsp;·&nbsp;
+  <a href="https://gota-widgets.vercel.app/relatar">Relatar um bug</a>
+  &nbsp;·&nbsp;
+  <a href="docs/COMO-FUNCIONA.md">Como funciona</a>
+</p>
 
-O código é aberto para a comunidade, com um limite: nada de uso comercial. Vale a [PolyForm Noncommercial 1.0.0](LICENSE.md):
+<p align="center">
+  <img src="docs/tema-liquid.webp" width="100%" alt="Widgets do Gota no tema Liquid Glass">
+</p>
 
-- **Pode**: ler, estudar, compilar, usar, customizar e compartilhar a sua versão, sem fins comerciais.
-- **Precisa**: levar junto a licença e o crédito (a linha `Required Notice` do fim do arquivo).
-- **Não pode**: vender, embutir em produto pago ou usar com qualquer outro fim comercial.
+## Como fica
 
-Vai distribuir a sua versão? Troque o nome do app e o endereço `SITE`, em `src/novidades.rs`. Sem isso, ela se atualiza sozinha para o Gota original.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/tema-liquid.webp" alt="Widgets no tema Liquid Glass sobre listras"><br><sub><b>Liquid Glass</b>: transparente, com refração de verdade e prisma nas quinas</sub></td>
+    <td width="50%"><img src="docs/tema-vista.webp" alt="Widgets no tema Windows Vista sobre um campo verde"><br><sub><b>Windows Vista</b>: o Aero de 2007, com desfoque, reflexo e aurora</sub></td>
+  </tr>
+</table>
 
-Este resumo só ajuda a entender; o que vale é o texto da licença. Para uso comercial, abra uma issue e peça autorização.
+### Relógio e player, em três formatos cada
 
-© 2026 Danielproton721. Projeto independente, sem vínculo com a Apple nem com a Microsoft. Liquid Glass é da Apple; Windows e Windows Vista são da Microsoft.
+<table>
+  <tr>
+    <td width="33%"><img src="docs/relogio-vidro.webp" alt="Relógio com dígitos de vidro"><br><sub><b>Vidro</b>: os dígitos são o próprio vidro</sub></td>
+    <td width="33%"><img src="docs/relogio-placa.webp" alt="Relógio digital sobre uma placa de vidro"><br><sub><b>Placa</b>: hora e data, 12 ou 24 horas</sub></td>
+    <td width="33%"><img src="docs/relogio-ponteiros.webp" alt="Relógio de ponteiros num disco de vidro"><br><sub><b>Ponteiros</b>: um disco com segundos</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/player-completo.webp" alt="Player completo com capa, tempo e controles"><br><sub><b>Completo</b>: capa, tempo e controles</sub></td>
+    <td><img src="docs/player-compacto.webp" alt="Player compacto em uma linha"><br><sub><b>Compacto</b>: tudo numa linha</sub></td>
+    <td><img src="docs/player-capa.webp" alt="Player com a capa do disco em destaque"><br><sub><b>Capa grande</b>: o disco em destaque</sub></td>
+  </tr>
+</table>
 
-## Uso
+### Desempenho do PC
 
-- **Arrastar**: move o widget. Perto de outro, os dois se fundem; ao soltar, ele encaixa no alinhamento do vizinho.
-- **Clicar**: solta bolhas. No widget de música, os botões controlam o player.
-- **Botão direito** no widget, ou o ícone da gota na bandeja: menu rápido, com esconder um ou todos os widgets, atualizações e novidades.
-- **Personalizar**: clique no ícone da bandeja, ou abra o Gota de novo. Tem quatro abas:
-  - *Vidro*: cantos, desfoque, opacidade, refração, prisma, luz nas bordas, sombra e bolhas.
-  - *Estilos*: relógio (vidro, placa, ponteiros), 12 ou 24 horas, traço, data, e player (completo, compacto, capa grande).
-  - *Widgets*: quais aparecem na tela, tamanho e iniciar com o Windows.
-  - *Desempenho*: processador, placa de vídeo, memória, temperaturas e quais discos aparecem (até seis).
-  - No rodapé ficam a versão instalada e o botão *Verificar atualização*, que vira *Atualizar para a x.y.z* quando há versão nova. *Relatar bug* abre um formulário no site.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/desempenho-liquid.webp" alt="Widget de desempenho no tema Liquid Glass, com processador, placa de vídeo, memória e três discos"></td>
+    <td width="50%"><img src="docs/desempenho-vista.webp" alt="O mesmo widget no tema Windows Vista"></td>
+  </tr>
+</table>
 
-**Temperaturas.** A da placa de vídeo vem do próprio Windows e vale para NVIDIA, AMD e Intel. A do processador o Windows não entrega
-a programas comuns: o Gota a lê do Core Temp ou do MSI Afterburner quando um deles está aberto, ou da zona térmica da placa-mãe,
-comum em notebooks. Sem nenhuma das três, o anel mostra só o uso. Instalar um driver próprio resolveria, mas exigiria
-administrador e faria antivírus e antitrapaça de jogos desconfiarem do app.
+Uso do processador, da placa de vídeo e da memória, temperaturas e os discos que você escolher.
 
-Cada tema guarda os próprios ajustes de aparência. Tudo fica em `gota.cfg`, ao lado do executável.
+### Tudo se ajusta no painel
 
-## Instalador
+<table>
+  <tr>
+    <td width="25%"><img src="docs/painel-vidro.webp" alt="Aba Vidro: cantos, desfoque, opacidade, refração e prisma"></td>
+    <td width="25%"><img src="docs/painel-estilos.webp" alt="Aba Estilos: formatos do relógio e do player"></td>
+    <td width="25%"><img src="docs/painel-widgets.webp" alt="Aba Widgets: quais aparecem na tela"></td>
+    <td width="25%"><img src="docs/painel-desempenho.webp" alt="Aba Desempenho: medidas, temperaturas e discos"></td>
+  </tr>
+</table>
 
-É o mesmo executável: com "instalador" no nome ele abre a instalação; instalado, roda os widgets; com `--desinstalar`, remove.
-Instala só para o usuário atual, em `%LOCALAPPDATA%\Programs\Gota`, e aparece em Configurações > Aplicativos.
-Quem gera é o `lanca.ps1`, que também mantém o SHA-256 do site em dia.
+## O que ele faz
 
-Para testar sem tocar no sistema (ou rodar uma segunda cópia ao lado da instalada), defina `GOTA_TESTE=<pasta>` e use `--instalar-silencioso` ou `--desinstalar-silencioso`.
+- **Vidro de verdade.** A refração segue a lei de Snell e funciona sobre qualquer papel de parede, inclusive os animados do Wallpaper Engine.
+- **Widgets que se fundem.** Chegue um perto do outro e eles se juntam como gotas. Ao soltar, cada um encaixa no alinhamento do vizinho.
+- **Música do que já está tocando.** Mostra e controla qualquer player que use os controles de mídia do Windows, como Spotify e navegador.
+- **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra, bolhas e tamanho. Cada tema guarda os próprios ajustes.
+- **Leve.** Menos de 1% do processador e cerca de 50 MB de memória, medidos num Ryzen 5 2400G com RTX 3050. Se uma janela cobre os widgets, ele para de desenhar.
+- **Um arquivo só.** O instalador tem 1 MB, não pede administrador e sai por Configurações > Aplicativos.
+- **Atualiza sozinho, se você quiser.** O app avisa quando sai versão nova, mostra o que mudou e deixa atualizar ou pular.
 
-## Atualização
+## Baixar
 
-25 segundos depois de abrir, e a cada 12 horas, ele lê `https://gota-widgets.vercel.app/versao.txt`.
-Havendo versão maior, mostra o que mudou desde a versão da pessoa, com **Atualizar agora** e **Pular esta versão**; fechar no X é "depois".
-Quem pula só volta a ser avisado na versão seguinte. Jogos e apresentações em tela cheia não são interrompidos.
-Depois de atualizar, o app reabre com o log do que mudou desde a versão anterior. O log fica em "Novidades desta versão", na bandeja, e abre sem internet:
-é o `novidades.txt`, que vai dentro do executável.
-Sem internet, ele fica quieto e tenta de novo em 1 hora. No painel e na bandeja há "Verificar atualização" e a chave para desligar os avisos.
+<p align="center">
+  <a href="https://github.com/Danielproton721/gota/releases/latest/download/Gota-Instalador.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/baixar-escuro.svg"><img src="docs/baixar-claro.svg" width="250" alt="Baixar para Windows"></picture></a>
+  <br>
+  <sub>Windows 11, 64 bits · 1 MB · <a href="https://github.com/Danielproton721/gota/releases">todas as versões</a></sub>
+</p>
 
-A troca só acontece se o tamanho e o SHA-256 do arquivo baixado baterem com o `versao.txt`. Ajustes, atalhos e início com o Windows ficam como estavam.
+Abra o instalador, escolha o tema e pronto. Para personalizar, clique na gota ao lado do relógio do Windows.
 
-Para ensaiar sem publicar: `GOTA_TESTE=<pasta>` com `GOTA_ORIGEM=<porta>` faz o app procurar em `http://localhost:<porta>`.
+<details>
+<summary><strong>O Windows mostrou um aviso ao abrir?</strong></summary>
 
-## Site
+<br>
 
-`site/` é uma página pronta, sem dependências: basta hospedar a pasta inteira, com o instalador dentro.
-A abertura guiada pela rolagem está em `site/viagem.js`; sem WebGL2 ou com movimento reduzido, a página cai numa versão simples.
+O Gota ainda não tem assinatura digital, um certificado pago que diz ao Windows quem fez o programa. Por isso o SmartScreen avisa que não o reconhece, como faz com qualquer programa novo.
 
-O formulário de `site/relatar.html` manda o relato para `site/api/relato.mjs`, que cria uma issue neste repositório com a etiqueta `relato`. Quem relata não precisa de conta.
-A função usa a variável `GITHUB_RELATOS`, uma chave do GitHub só com permissão de escrever issues aqui. Sem ela, a página oferece abrir o GitHub com o texto preenchido.
-Para conferir a função sem rede: `node testes/relato.mjs`.
+1. Clique em **Mais informações**.
+2. Clique em **Executar assim mesmo**.
 
-## Vídeo
+Só faça isso se você baixou por aqui ou pelo [site](https://gota-widgets.vercel.app). Para conferir o arquivo, rode `Get-FileHash Gota-Instalador.exe` no PowerShell e compare com o SHA-256 que está no rodapé do site.
 
-O vídeo de demonstração é montado no Remotion (`video/`) com o app filmado de verdade, quadro a quadro e fora da tela:
+</details>
 
-    cargo build --profile rapido --features filme      # só esta versão sabe filmar
-    python video/fundos.py <pasta>                     # papéis de parede em 2880x1620
-    bash video/filma.sh <gota.exe> <pasta> [tomada]    # segue os roteiros de mouse em video/roteiros
+<details>
+<summary><strong>A temperatura do processador não aparece?</strong></summary>
 
-Copie os `.mp4` para `video/public/`, junte os `.json` em `video/src/trilhas.json` (um campo por tomada) e, dentro de `video/`,
-rode `npm install`, `node som.mjs public/trilha.wav` e `npm run render`. Trilha e efeitos são sintetizados pelo `som.mjs`.
+<br>
+
+O Windows não entrega essa leitura a programas comuns. Deixe o [Core Temp](https://www.alcpu.com/CoreTemp/) ou o MSI Afterburner aberto e ela aparece. A temperatura da placa de vídeo não precisa de nada disso.
+
+</details>
 
 ## Compilar
 
-Precisa do Rust (MSVC) e do Windows SDK, que traz o `fxc.exe`.
+Precisa do Rust (MSVC) e do Windows SDK.
 
-    cargo build --release            # final, 2 minutos
-    cargo build --profile rapido     # para mexer no código, segundos
+```powershell
+git clone https://github.com/Danielproton721/gota
+cd gota
+cargo build --release
+```
 
-O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use `CARGO_TARGET_DIR`.
+O resto está em [Como o Gota funciona](docs/COMO-FUNCIONA.md): onde fica cada parte do código e os modos de teste.
 
-## Onde fica o quê
+## Participar
 
-| Arquivo | Papel |
-|---|---|
-| `src/vidro.hlsl` | os dois temas: refração, prisma, bolhas, Aero |
-| `src/fundo.rs` | captura ao vivo do papel de parede (funciona com Wallpaper Engine) |
-| `src/gpu.rs` | Direct3D e DirectComposition |
-| `src/fisica.rs` | molas e bolhas |
-| `src/sensores.rs` | uso, temperaturas e discos, numa tarefa separada |
-| `src/widgets.rs` | o conteúdo e os estilos de cada widget |
-| `src/config.rs` | todas as opções, com os padrões de cada tema |
-| `src/painel.rs` | painel de personalização |
-| `src/instalador.rs` | instalador, desinstalador e troca de versão |
-| `src/novidades.rs` | busca de versão nova e a janela do aviso |
-| `novidades.txt` | o log de cada versão, da mais nova para a mais antiga |
-| `lanca.ps1` | prepara e publica uma versão nova |
-| `src/ui.rs` | peças que o painel e o instalador dividem |
-| `recursos/icone.py` | desenha o ícone (precisa do Pillow) |
-| `src/pincel.rs` | texto, anéis e ícones |
-| `src/musica.rs` | música tocando agora |
-| `src/main.rs` | janelas, mouse, menu e o laço principal |
+Achou um problema? [Conte aqui](https://gota-widgets.vercel.app/relatar) ou [abra uma issue](https://github.com/Danielproton721/gota/issues). Ideias e pull requests também são bem-vindos.
 
-## Conferência
+Vai distribuir a sua versão? Troque o nome do app e o endereço `SITE`, em `src/novidades.rs`. Sem isso, ela se atualiza sozinha para o Gota original.
 
-- `gota.exe --foto saida.bmp [--tema liquid|vista] [--espera 2] [--x 1920]` grava uma foto do wallpaper com os widgets.
-- `--ajuste "liquid.cantos=80;bolhas=2"` muda opções só naquela execução; `--demo` usa dados de exemplo; `--fundo arq.raw` troca o papel de parede.
-- `--ensaio "painel|toque:x0,y0,x1,y1"` clica no painel fora da tela; `--fotos-painel` e `--fotos-instalador <pasta>` gravam as telas.
-- `gota.exe --sensores` escreve no terminal o que o PC entrega: uso, temperaturas e discos.
-- `GOTA_LOG=1` mostra os quadros por segundo; `GOTA_SEMPRE=1` desliga a pausa automática, para medir.
+## Licença
 
-## Referências
+O código é aberto para a comunidade, com um limite: nada de uso comercial. Vale a [PolyForm Noncommercial 1.0.0](LICENSE.md).
 
-Valores de refração e regras de uso do material: [xenitV1/liquid-glass-skill](https://github.com/xenitV1/liquid-glass-skill) (MIT).
-Nenhum código de terceiros foi copiado.
+- **Pode**: ler, estudar, usar, customizar e compartilhar a sua versão, sem fins comerciais.
+- **Precisa**: levar junto a licença e o crédito (a linha `Required Notice` do fim do arquivo).
+- **Não pode**: vender, embutir em produto pago ou usar com qualquer outro fim comercial.
+
+Este resumo só ajuda a entender; o que vale é o texto da licença. Para uso comercial, abra uma issue e peça autorização.
+
+<sub>© 2026 Danielproton721. Projeto independente, sem vínculo com a Apple nem com a Microsoft. Liquid Glass é da Apple; Windows e Windows Vista são da Microsoft.</sub>

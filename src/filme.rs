@@ -53,7 +53,7 @@ pub fn roda(a: &mut App, args: &[String]) -> Result<()> { unsafe {
         let mut acoes = vec![]; while prox < passos.len() && passos[prox].0 <= t { acoes.push(passos[prox].1.clone()); prox += 1; }
         // o mesmo caminho do mouse de verdade: a janelinha do widget ou o painel recebem as mensagens
         let onde_painel = lugar; let no_painel = |c: (f32, f32)| ((c.0 - onde_painel.0) / ep, (c.1 - onde_painel.1) / ep);
-        let acha = |a: &App, lugar: (f32, f32)| { let q = ((c.0 - lugar.0) / ep, (c.1 - lugar.1) / ep); if painel::aberto() && q.0 > 0.0 && q.1 > 0.0 && q.0 < 420.0 && q.1 < 664.0 { return Some(None); }
+        let acha = |a: &App, lugar: (f32, f32)| { let q = ((c.0 - lugar.0) / ep, (c.1 - lugar.1) / ep); if painel::aberto() && q.0 > 0.0 && q.1 > 0.0 && q.0 < painel::L && q.1 < painel::A { return Some(None); }
             (0..N).rev().find(|&i| a.w[i].ligado && (c.0 - a.w[i].x.x).abs() < a.meia(i).0 && (c.1 - a.w[i].y.x).abs() < a.meia(i).1).map(Some) };
         if c != antes || baixo { match preso.or_else(|| acha(a, lugar)) { Some(None) => { let q = no_painel(c); painel::rato(WM_MOUSEMOVE, q.0, q.1); if a.sobre.is_some() && preso.is_none() { let h = a.w[a.sobre.unwrap()].hwnd; SendMessageW(h, 0x02A3, None, None); } }
             Some(Some(i)) => { if let Some(s) = a.sobre.filter(|s| *s != i && preso.is_none()) { SendMessageW(a.w[s].hwnd, 0x02A3, None, None); } SendMessageW(a.w[i].hwnd, WM_MOUSEMOVE, None, None); }
