@@ -1,0 +1,29 @@
+# aba Vidro: cantos, opacidade, refração
+0.0 painel 1240 135
+0.0 cursor 1100 1150
+0.7 cursor 1504 513
+0.8 aperta
+0.85 cursor 1504 513
+1.5 cursor 1655 513
+1.7 cursor 1655 513
+2.5 cursor 1403 513
+2.7 cursor 1403 513
+3.2 cursor 1504 513
+3.25 solta
+3.3 cursor 1504 513
+3.7 cursor 1403 603
+3.8 aperta
+3.85 cursor 1403 603
+4.5 cursor 1617 603
+4.75 cursor 1617 603
+5.3 cursor 1403 603
+5.35 solta
+5.4 cursor 1403 603
+5.8 cursor 1655 649
+5.9 aperta
+5.95 cursor 1655 649
+6.6 cursor 1403 649
+6.9 cursor 1403 649
+7.5 cursor 1655 649
+7.55 solta
+8.6 fim

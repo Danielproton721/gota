@@ -1,0 +1,90 @@
+//! Preferências em texto simples (gota.cfg), ao lado do executável. Cada tema guarda os próprios ajustes de aparência.
+use crate::widgets::N;
+use std::path::PathBuf;
+
+/// Uma opção numérica: nome no arquivo, valor máximo e padrão (Liquid Glass, Windows Vista).
+type Opcao = (&'static str, u8, [u8; 2]);
+
+// aparência, por tema
+pub const CANTOS: usize = 0;    // 0 = quadrado, 100 = bem redondo
+pub const DESFOQUE: usize = 1;
+pub const OPACO: usize = 2;     // 0 = vidro, 100 = placa sólida
+pub const REFRACAO: usize = 3;
+pub const PRISMA: usize = 4;
+pub const LUZ: usize = 5;
+pub const SOMBRA: usize = 6;
+pub const ROSTO: usize = 7;     // do relógio: 0 = dígitos de vidro, 1 = placa, 2 = ponteiros
+pub const PLAYER: usize = 8;    // 0 = completo, 1 = compacto, 2 = capa grande
+pub const NE: usize = 9;
+const ESTILO: [Opcao; NE] = [("cantos", 100, [40, 11]), ("desfoque", 100, [42, 100]), ("opacidade", 100, [0, 0]), ("refracao", 100, [100, 0]), ("prisma", 100, [100, 0]),
+    ("luz", 1, [1, 1]), ("sombra", 1, [1, 1]), ("relogio", 2, [0, 2]), ("player", 2, [0, 0])];
+
+// valem para os dois temas
+pub const BOLHAS: usize = 0;    // 0 = sempre, 1 = só ao tocar, 2 = nunca
+pub const TAMANHO: usize = 1;
+pub const DOZE: usize = 2;      // relógio de 12 horas
+pub const TRACO: usize = 3;     // 0 = fino, 1 = médio, 2 = grosso
+pub const DATA: usize = 4;
+pub const ESCONDIDO: usize = 5; // esconde tudo sem perder a escolha de cada um
+pub const AVISOS: usize = 6;   // avisar quando houver versão nova
+// o que o widget de desempenho mostra
+pub const PROC: usize = 7;
+pub const VIDEO: usize = 8;
+pub const MEMO: usize = 9;
+pub const GRAUS: usize = 10;    // temperaturas
+pub const NG: usize = 11;
+const GERAL: [Opcao; NG] = [("bolhas", 2, [0; 2]), ("tamanho", 2, [1; 2]), ("doze_horas", 1, [0; 2]), ("traco", 2, [2; 2]), ("data", 1, [1; 2]), ("escondido", 1, [0; 2]), ("avisos", 1, [1; 2]),
+    ("processador", 1, [1; 2]), ("placa_de_video", 1, [1; 2]), ("memoria", 1, [1; 2]), ("temperaturas", 1, [1; 2])];
+
+const TEMAS: [&str; 2] = ["liquid", "vista"];
+
+#[derive(Clone, PartialEq)]
+pub struct Config { pub vista: bool, pub est: [[u8; NE]; 2], pub ger: [u8; NG], pub pos: [Option<(f32, f32)>; N], pub ligado: [bool; N],
+    /// Versão que o usuário escolheu pular.
+    pub pula: String,
+    /// Discos no widget de desempenho, um bit por letra (A = 1).
+    pub discos: u32 }
+
+fn arquivo() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_name("gota.cfg") }
+
+impl Config {
+    pub fn padrao() -> Self {
+        Self { vista: false, est: [0, 1].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], ligado: [true; N], pula: String::new(), discos: 1 << (crate::sensores::principal() - b'A') }
+    }
+    /// Ajuste de aparência do tema em uso.
+    pub fn e(&self, i: usize) -> u8 { self.est[self.vista as usize][i] }
+    /// O mesmo, de 0 a 1.
+    pub fn f(&self, i: usize) -> f32 { self.e(i) as f32 / ESTILO[i].1 as f32 }
+    pub fn aparece(&self, i: usize) -> bool { self.ligado[i] && self.ger[ESCONDIDO] == 0 }
+    /// Aparência do tema atual de volta ao original; posições e widgets ligados ficam.
+    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.vista as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [TAMANHO, ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS] { self.ger[i] = g[i]; } }
+
+    pub fn le() -> Self { let mut c = Self::padrao(); c.aplica(&std::fs::read_to_string(arquivo()).unwrap_or_default()); c }
+    pub fn aplica(&mut self, texto: &str) {
+        for l in texto.lines() {
+            let Some((k, v)) = l.split_once('=') else { continue }; let (k, v) = (k.trim(), v.trim());
+            let num = |o: &Opcao, d: &mut u8| if let Some(x) = v.parse::<u8>().ok().filter(|x| *x <= o.1) { *d = x; };
+            if k == "tema" { self.vista = v == TEMAS[1]; }
+            else if k == "pula" { self.pula = v.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(20).collect(); }
+            else if k == "discos" { self.discos = v.bytes().filter(u8::is_ascii_alphabetic).fold(0, |m, l| m | 1 << (l.to_ascii_uppercase() - b'A')); }
+            else if let Some(i) = GERAL.iter().position(|o| o.0 == k) { num(&GERAL[i], &mut self.ger[i]); }
+            else if let Some((t, n)) = k.split_once('.') {
+                if let (Some(t), Some(i)) = (TEMAS.iter().position(|x| *x == t), ESTILO.iter().position(|o| o.0 == n)) { num(&ESTILO[i], &mut self.est[t][i]); }
+            }
+            else if let Some(i) = k.strip_prefix("widget").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) {
+                let p: Vec<&str> = v.split(',').collect();
+                if p.len() == 3 { self.ligado[i] = p[0].trim() == "1"; if let (Ok(x), Ok(y)) = (p[1].trim().parse(), p[2].trim().parse()) { self.pos[i] = Some((x, y)); } }
+            }
+        }
+    }
+    pub fn texto(&self) -> String {
+        let mut s = format!("tema={}\n", TEMAS[self.vista as usize]);
+        for (o, v) in GERAL.iter().zip(&self.ger) { s += &format!("{}={v}\n", o.0); }
+        s += &format!("discos={}\n", (0..26u8).filter(|i| self.discos >> i & 1 == 1).map(|i| (b'A' + i) as char).collect::<String>());
+        if !self.pula.is_empty() { s += &format!("pula={}\n", self.pula); }
+        for t in 0..2 { for (o, v) in ESTILO.iter().zip(&self.est[t]) { s += &format!("{}.{}={v}\n", TEMAS[t], o.0); } }
+        for i in 0..N { if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } }
+        s
+    }
+    pub fn grava(&self) { let _ = std::fs::write(arquivo(), self.texto()); }
+}

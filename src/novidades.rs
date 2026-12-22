@@ -1,0 +1,249 @@
+//! Versões novas: consulta o site, mostra o que mudou e deixa atualizar, pular ou decidir depois.
+//! O aviso só lê um arquivo de texto (versao.txt) e não envia nada além da versão do app. O instalador
+//! baixado só roda se o tamanho e o SHA-256 baterem com os do aviso.
+use crate::fisica::Mola;
+use crate::instalador::{self, placa, L};
+use crate::pincel::{mascara, rgb, Lado::*, Peso::*, Pincel};
+use crate::ui::*;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::Mutex;
+use std::time::Instant;
+use windows::core::{w, HSTRING, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::Networking::WinHttp::*;
+use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*};
+
+/// Onde o site está publicado. Quem já instalou procura aqui: se mudar de endereço, mantenha este no ar.
+const SITE: &str = "gota-widgets.vercel.app";
+pub const VERSAO: &str = env!("CARGO_PKG_VERSION");
+const ARQUIVO: &str = "Gota-Instalador.exe";
+pub const WM_NOVA: u32 = WM_APP + 5;
+const WM_BAIXOU: u32 = WM_APP + 6;
+type Res<T> = std::result::Result<T, String>;
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Nova { pub versao: String, sha: String, bytes: usize, notas: Vec<String> }
+
+/// "1.10.2" vira (1, 10, 2); qualquer outra coisa não é versão.
+fn numero(v: &str) -> Option<(u32, u32, u32)> { let mut p = v.trim().split('.').map(|x| x.parse::<u32>().ok()); let r = (p.next()??, p.next()??, p.next()??); if p.next().is_some() { None } else { Some(r) } }
+
+/// As novidades de cada versão, gravadas no próprio app: o log abre até sem internet.
+const LOG: &str = include_str!("../novidades.txt");
+/// Junta as linhas "- novidade" das seções [versão] que interessam.
+fn notas(texto: &str, serve: impl Fn((u32, u32, u32)) -> bool) -> Vec<String> {
+    let mut v = vec![]; let mut dentro = false;
+    for l in texto.lines().map(str::trim) {
+        if let Some(s) = l.strip_prefix('[').and_then(|x| x.strip_suffix(']')) { dentro = numero(s).is_some_and(&serve); }
+        else if let (true, Some(t)) = (dentro, l.strip_prefix("- ")) { v.push(t.chars().filter(|c| !c.is_control()).take(160).collect()); }
+    } v
+}
+/// O log desta versão ou, logo depois de atualizar, de tudo que saiu desde a versão `antes`.
+pub fn log(antes: Option<&str>) -> Fase { let a = antes.and_then(numero); let eu = numero(VERSAO); Fase::Log(antes.is_some(), notas(LOG, |v| Some(v) == eu || a.is_some_and(|a| v > a && Some(v) < eu))) }
+
+/// Lê o versao.txt: campos no topo e, abaixo, uma seção [versão] com as novidades de cada lançamento.
+/// Devolve só o que é mais novo que `atual`, juntando as notas de todas as versões puladas.
+fn le(texto: &str, atual: &str) -> Res<Option<Nova>> {
+    let mut n = Nova::default(); let agora = numero(atual).ok_or("versão atual inválida")?;
+    for (k, v) in texto.trim_start_matches('\u{feff}').lines().take_while(|l| !l.starts_with('[')).filter_map(|l| l.split_once('=')) {
+        match k.trim() { "versao" => n.versao = v.trim().into(), "sha256" => n.sha = v.trim().to_lowercase(), "bytes" => n.bytes = v.trim().parse().unwrap_or(0), _ => {} }
+    }
+    n.notas = notas(texto, |v| v > agora);
+    let nova = numero(&n.versao).ok_or("aviso de versão ilegível")?;
+    if nova <= agora { return Ok(None); }
+    if n.sha.len() != 64 || !n.sha.bytes().all(|c| c.is_ascii_hexdigit()) || !(100_000..60_000_000).contains(&n.bytes) { return Err("aviso de versão incompleto".into()); }
+    Ok(Some(n))
+}
+
+struct Alca(*mut core::ffi::c_void);
+impl Drop for Alca { fn drop(&mut self) { unsafe { let _ = WinHttpCloseHandle(self.0); } } }
+fn abre(h: *mut core::ffi::c_void) -> Res<Alca> { if h.is_null() { Err("Sem conexão com a internet".into()) } else { Ok(Alca(h)) } }
+
+/// Baixa um arquivo do site, sempre por HTTPS. `teto` impede que uma resposta errada encha a memória.
+fn baixa(nome: &str, teto: usize, prog: impl Fn(usize)) -> Res<Vec<u8>> { unsafe {
+    // nos ensaios (GOTA_TESTE), GOTA_ORIGEM=porta troca o site por um servidor local
+    let local = std::env::var("GOTA_TESTE").and(std::env::var("GOTA_ORIGEM")).ok().and_then(|p| p.parse::<u16>().ok());
+    let (dono, porta, modo) = match local { Some(p) => ("localhost", p, WINHTTP_FLAG_REFRESH), None => (SITE, 443, WINHTTP_FLAG_REFRESH | WINHTTP_FLAG_SECURE) };
+    let rede = |_| "Sem conexão com a internet".to_string();
+    let s = abre(WinHttpOpen(&HSTRING::from(format!("Gota/{VERSAO}")), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
+    let _ = WinHttpSetTimeouts(s.0, 8000, 8000, 15000, 15000);
+    let c = abre(WinHttpConnect(s.0, &HSTRING::from(dono), porta, 0))?;
+    let r = abre(WinHttpOpenRequest(c.0, w!("GET"), &HSTRING::from(format!("/{nome}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), modo))?;
+    WinHttpSendRequest(r.0, None, None, 0, 0, 0).map_err(rede)?; WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(rede)?;
+    let (mut st, mut n) = (0u32, 4u32); WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut st as *mut _ as _), &mut n, std::ptr::null_mut()).map_err(rede)?;
+    if st != 200 { return Err(format!("O site respondeu com erro {st}")); }
+    let mut tudo = Vec::new(); let mut b = vec![0u8; 32768];
+    loop {
+        let mut n = 0u32; WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n).map_err(|_| "A conexão caiu no meio".to_string())?;
+        if n == 0 { return Ok(tudo); }
+        tudo.extend_from_slice(&b[..n as usize]); prog(tudo.len()); if tudo.len() > teto { return Err("O arquivo veio maior que o esperado".into()); }
+    }
+} }
+fn sha256(d: &[u8]) -> String { let mut h = [0u8; 32]; if unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, d, &mut h) }.is_err() { return String::new(); } h.iter().map(|b| format!("{b:02x}")).collect() }
+
+static ACHADO: Mutex<Option<Res<Option<Nova>>>> = Mutex::new(None);
+/// Consulta o site em segundo plano; a resposta chega em `msg` como WM_NOVA (wParam 1 = pedido pelo usuário).
+pub fn procura(msg: HWND, manual: bool) {
+    let h = msg.0 as isize;
+    std::thread::spawn(move || {
+        let r = baixa("versao.txt", 200_000, |_| ()).and_then(|b| le(&String::from_utf8_lossy(&b), VERSAO));
+        *ACHADO.lock().unwrap() = Some(r); unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_NOVA, WPARAM(manual as usize), LPARAM(0)); }
+    });
+}
+pub fn resposta() -> Option<Res<Option<Nova>>> { ACHADO.lock().unwrap().take() }
+/// Jogo ou apresentação em tela cheia: o aviso espera.
+/// O estado QUNS_BUSY do Windows não serve: com um dock ou overlay do tamanho da tela aberto, ele nunca sai de "ocupado".
+pub fn ocupado() -> bool { unsafe {
+    if SHQueryUserNotificationState().is_ok_and(|s| matches!(s, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)) { return true; }
+    let h = GetForegroundWindow(); if h.is_invalid() || matches!(crate::fundo::classe(h).as_str(), "Progman" | "WorkerW") || GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 { return false; }
+    let (mut r, mut m) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() }); let _ = GetWindowRect(h, &mut r); let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m); let t = m.rcMonitor;
+    r.left <= t.left && r.top <= t.top && r.right >= t.right && r.bottom >= t.bottom
+} }
+
+static BAIXADO: AtomicU32 = AtomicU32::new(0);
+static FIM: Mutex<Option<Res<()>>> = Mutex::new(None);
+fn baixador(n: &Nova) -> std::path::PathBuf { std::env::temp_dir().join(format!("Gota-Instalador-{}.exe", n.versao)) }
+/// Apaga o instalador que trouxe esta versão.
+pub fn faxina() { std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_secs(8)); let _ = std::fs::remove_file(baixador(&Nova { versao: VERSAO.into(), ..Default::default() })); }); }
+fn atualiza(n: Nova, h: isize) {
+    BAIXADO.store(0, Relaxed);
+    std::thread::spawn(move || {
+        let r = (|| -> Res<()> {
+            let d = baixa(ARQUIVO, n.bytes, |b| BAIXADO.store(b as u32, Relaxed))?;
+            if d.len() != n.bytes || !d.starts_with(b"MZ") || sha256(&d) != n.sha { return Err("O arquivo baixado não confere, nada foi trocado".into()); }
+            let arq = baixador(&n); std::fs::write(&arq, &d).map_err(|e| format!("Não deu para salvar: {e}"))?;
+            // fora da pasta de instalação (cópia solta), abre o instalador normal em vez de trocar sozinho
+            let mut c = std::process::Command::new(&arq); if instalador::instalado() { c.arg("--atualizar"); } c.spawn().map_err(|e| format!("Não deu para abrir o instalador: {e}"))?; Ok(())
+        })();
+        *FIM.lock().unwrap() = Some(r); unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_BAIXOU, WPARAM(0), LPARAM(0)); }
+    });
+}
+
+// ------------------------------------------------------------------ a janela
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Fase { Procurando, Nova(Nova), Baixando(Nova), EmDia, /** O que mudou; `true` logo depois de atualizar. */ Log(bool, Vec<String>), Erro(String, Option<Nova>) }
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Alvo { Fechar, Botao, Pular }
+struct Aviso { hwnd: HWND, fase: Fase, linhas: Vec<(String, bool)>, alt: f32, fundo: Pincel, e: f32, prog: Mola, entra: Mola, aperto: Mola, apertado: Option<Alvo>, sobre: Option<Alvo>, ult: Instant, vida: f32, andando: bool, mudo: bool }
+static mut V: *mut Aviso = std::ptr::null_mut();
+
+/// Quebra o texto em linhas que cabem em `larg`.
+fn quebra(t: &str, tam: f32, larg: f32) -> Vec<String> {
+    let mut v: Vec<String> = vec![]; let mut l = String::new();
+    for p in t.split_whitespace() { let c = if l.is_empty() { p.to_string() } else { format!("{l} {p}") }; if !l.is_empty() && mascara(&c, tam, Normal, 0.0).1 > larg { v.push(std::mem::replace(&mut l, p.to_string())); } else { l = c; } }
+    if !l.is_empty() { v.push(l); } v
+}
+const MAX_LINHAS: usize = 9;
+impl Aviso {
+    fn novo(fase: Fase, e: f32, mudo: bool) -> Self {
+        let m = |x, r| Mola::nova(x, r, 1.0);
+        let mut a = Self { hwnd: HWND::default(), fase: Fase::EmDia, linhas: vec![], alt: 0.0, fundo: Pincel::novo(1.0, 1.0, 1.0), e, prog: m(0.0, 0.35), entra: m(0.0, 0.42), aperto: m(0.0, 0.22), apertado: None, sobre: None, ult: Instant::now(), vida: 0.0, andando: false, mudo };
+        a.entra.alvo = 1.0; a.troca(fase); a
+    }
+    fn troca(&mut self, f: Fase) {
+        self.linhas = match &f { Fase::Nova(Nova { notas, .. }) | Fase::Baixando(Nova { notas, .. }) | Fase::Log(_, notas) => {
+            let mut v: Vec<(String, bool)> = notas.iter().flat_map(|t| quebra(t, 15.0, L - 90.0).into_iter().enumerate().map(|(i, l)| (l, i == 0))).collect();
+            if v.len() > MAX_LINHAS { v.truncate(MAX_LINHAS - 1); v.push(("e outras melhorias".into(), true)); } v
+        } _ => vec![] };
+        let alt = if self.linhas.is_empty() { 332.0 } else { (if matches!(f, Fase::Log(..)) { 346.0 } else { 390.0 }) + self.linhas.len() as f32 * 22.0 } + if matches!(f, Fase::Nova(_) | Fase::Baixando(_)) && self.linhas.is_empty() { 50.0 } else { 0.0 };
+        if alt != self.alt { self.alt = alt; self.fundo = placa(self.e, alt); }
+        self.vida = 0.0; self.fase = f;
+    }
+    fn botoes(&self) -> (f32, f32) { if matches!(self.fase, Fase::Nova(_) | Fase::Baixando(_)) { (self.alt - 118.0, self.alt - 60.0) } else { (self.alt - 74.0, 0.0) } }
+    fn alvo(&self, x: f32, y: f32) -> Option<Alvo> {
+        let em = |y0: f32, h: f32| x >= 32.0 && x <= L - 32.0 && y >= y0 && y <= y0 + h; let (b1, b2) = self.botoes();
+        if x >= L - 58.0 && x <= L - 14.0 && y >= 14.0 && y <= 58.0 { return Some(Alvo::Fechar); }
+        if !matches!(self.fase, Fase::Procurando | Fase::Baixando(_)) && em(b1, 50.0) { return Some(Alvo::Botao); }
+        if matches!(self.fase, Fase::Nova(_)) && em(b2, 42.0) { return Some(Alvo::Pular); } None
+    }
+    /// Avança as molas; devolve se ainda há o que animar.
+    fn passo(&mut self) -> bool {
+        let dt = self.ult.elapsed().as_secs_f32().min(0.05); self.ult = Instant::now(); self.vida += dt;
+        if let Fase::Baixando(n) = &self.fase { self.prog.alvo = BAIXADO.load(Relaxed) as f32 / n.bytes.max(1) as f32; }
+        let mut anda = matches!(self.fase, Fase::Baixando(_) | Fase::Procurando); for m in [&mut self.prog, &mut self.entra, &mut self.aperto] { m.passo(dt); anda |= !m.parada(); } anda
+    }
+    fn desenha(&self) -> Pincel {
+        let mut p = self.fundo.clone(); fechar(&mut p, L - 36.0, 36.0, self.sobre == Some(Alvo::Fechar));
+        let (tit, sub) = match &self.fase {
+            Fase::Procurando => ("Procurando".into(), "Vendo se saiu versão nova".into()), Fase::EmDia => ("Tudo em dia".into(), format!("O Gota {VERSAO} é a versão mais nova")),
+            Fase::Nova(n) => (format!("Gota {}", n.versao), format!("Versão nova. Você está na {VERSAO}")), Fase::Baixando(n) => (format!("Gota {}", n.versao), "O app reabre sozinho quando terminar".into()),
+            Fase::Log(true, _) => ("Atualizado".into(), format!("O que há de novo no Gota {VERSAO}")), Fase::Log(..) => ("Novidades".into(), format!("O que mudou no Gota {VERSAO}")), Fase::Erro(m, _) => ("Não deu certo".into(), m.clone()) };
+        p.texto(&tit, L / 2.0, 208.0, 32.0, Forte, Meio, BRANCO, L - 40.0); p.texto(&sub, L / 2.0, 233.0, 15.0, Normal, Meio, SUAVE, L - 48.0);
+        for (i, (t, novo)) in self.linhas.iter().enumerate() { let y = 272.0 + i as f32 * 22.0; if *novo { p.circulo(41.0, y - 5.0, 2.6, BRANCO); } p.texto(t, 56.0, y, 15.0, Normal, Esq, rgb(0xffffff, 0.92), 0.0); }
+        let (b1, b2) = self.botoes(); let q = |a: Alvo| (self.sobre == Some(a)) as u8 as f32; let k = |a: Alvo| if self.apertado == Some(a) { self.aperto.x * 3.0 } else { 0.0 };
+        match &self.fase {
+            Fase::Baixando(_) => { let v = self.prog.x.clamp(0.0, 1.0); p.texto(&if v < 0.995 { format!("Baixando {:.0}%", v * 100.0) } else { "Instalando".into() }, L / 2.0, b1 + 24.0, 15.0, Semi, Meio, BRANCO, 0.0);
+                p.barra(32.0, b1 + 46.0, L - 64.0, 6.0, 3.0, rgb(0xffffff, 0.20)); p.barra(32.0, b1 + 46.0, ((L - 64.0) * v).max(6.0), 6.0, 3.0, BRANCO); }
+            Fase::Procurando => { let c = (self.vida * 2.2).sin() * 0.5 + 0.5; let w = 90.0; p.barra(32.0, b1 + 22.0, L - 64.0, 6.0, 3.0, rgb(0xffffff, 0.20)); p.barra(32.0 + (L - 64.0 - w) * c, b1 + 22.0, w, 6.0, 3.0, BRANCO); }
+            f => {
+                let z = k(Alvo::Botao); p.barra(32.0 + z, b1 + z * 0.4, L - 64.0 - 2.0 * z, 50.0 - z * 0.8, 25.0 - z * 0.4, rgb(0xffffff, 0.92 + 0.08 * q(Alvo::Botao)));
+                p.texto(match f { Fase::Nova(_) => "Atualizar agora", Fase::Erro(..) => "Tentar de novo", _ => "Fechar" }, L / 2.0, b1 + 31.0, 17.0, Semi, Meio, rgb(0x1d1d1f, 1.0), 0.0);
+                if matches!(f, Fase::Nova(_)) { let z = k(Alvo::Pular); p.barra(32.0 + z, b2 + z * 0.4, L - 64.0 - 2.0 * z, 42.0 - z * 0.8, 21.0 - z * 0.4, rgb(0xffffff, 0.14 + 0.08 * q(Alvo::Pular))); p.texto("Pular esta versão", L / 2.0, b2 + 26.5, 15.0, Semi, Meio, BRANCO, 0.0); }
+            }
+        }
+        let k = self.entra.x.clamp(0.0, 1.0); if k < 0.998 { let k = (k * 256.0) as u32; for v in &mut p.px { *v = (*v as u32 * k >> 8) as u8; } } p
+    }
+    /// Canto de baixo à direita, acima da barra de tarefas; entra subindo um pouco.
+    unsafe fn lugar(&self) {
+        let mut a = RECT::default(); let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut a as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+        let (w, h, m) = ((L * self.e).round() as i32, (self.alt * self.e).round() as i32, (18.0 * self.e) as i32); let (x, y) = if self.mudo { (-20000, 0) } else { (a.right - w - m, a.bottom - h - m + ((1.0 - self.entra.x) * 26.0 * self.e) as i32) };
+        let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+    unsafe fn acorda(&mut self) { if !self.andando { self.andando = true; self.ult = Instant::now(); SetTimer(Some(self.hwnd), 1, 16, None); } }
+}
+unsafe fn aciona(j: &mut Aviso, a: Alvo) {
+    let h = j.hwnd;
+    match (a, j.fase.clone()) {
+        (Alvo::Botao, Fase::Nova(n)) | (Alvo::Botao, Fase::Erro(_, Some(n))) => { j.prog.fixa(0.0); atualiza(n.clone(), h.0 as isize); j.troca(Fase::Baixando(n)); j.lugar(); }
+        (Alvo::Botao, Fase::Erro(_, None)) => { j.troca(Fase::Procurando); j.lugar(); if let Some(a) = crate::app() { procura(a.msg, true); } }
+        (Alvo::Pular, Fase::Nova(n)) => { if let Some(a) = crate::app() { a.cfg.pula = n.versao; a.guarda(); } let _ = DestroyWindow(h); }
+        _ => { let _ = DestroyWindow(h); }
+    }
+}
+unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
+    let Some(j) = V.as_mut() else { return DefWindowProcW(h, m, wp, l) };
+    let ponto = |v: isize| ((v & 0xffff) as i16 as i32, ((v >> 16) & 0xffff) as i16 as i32); let xy = || { let p = ponto(l.0); (p.0 as f32 / j.e, p.1 as f32 / j.e) };
+    match m {
+        WM_TIMER => { let anda = j.passo(); if j.entra.x < 0.999 { j.lugar(); } mostra(h, &j.desenha()); if !anda { j.andando = false; let _ = KillTimer(Some(h), 1); } }
+        WM_NCHITTEST => { let p = ponto(l.0); let mut p = POINT { x: p.0, y: p.1 }; let _ = ScreenToClient(h, &mut p); return LRESULT(if j.alvo(p.x as f32 / j.e, p.y as f32 / j.e).is_some() { HTCLIENT } else { HTCAPTION } as isize); }
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_SETCURSOR => { SetCursor(LoadCursorW(None, IDC_ARROW).ok()); return LRESULT(1); }
+        WM_MOUSEMOVE => { let (x, y) = xy(); let s = j.alvo(x, y); if s != j.sobre { j.sobre = s; j.acorda(); } let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); }
+        0x02A3 => { j.sobre = None; j.acorda(); }
+        WM_LBUTTONDOWN => { let (x, y) = xy(); j.apertado = j.alvo(x, y); j.aperto.alvo = 1.0; if !j.mudo { SetCapture(h); } j.acorda(); }
+        WM_LBUTTONUP => { let _ = ReleaseCapture(); let (x, y) = xy(); j.aperto.alvo = 0.0; j.acorda(); if let Some(a) = j.apertado { if j.alvo(x, y) == Some(a) { aciona(j, a); } } }
+        WM_BAIXOU => { let r = FIM.lock().unwrap().take(); match (r, j.fase.clone()) {
+            (Some(Ok(())), _) => PostQuitMessage(0),        // o instalador assume daqui e reabre o Gota
+            (Some(Err(t)), Fase::Baixando(n)) => { j.troca(Fase::Erro(t, Some(n))); j.lugar(); j.acorda(); } _ => {} } }
+        WM_CLOSE => { let _ = DestroyWindow(h); }
+        WM_DESTROY => { let _ = KillTimer(Some(h), 1); drop(Box::from_raw(std::mem::replace(&mut *std::ptr::addr_of_mut!(V), std::ptr::null_mut()))); }
+        _ => return DefWindowProcW(h, m, wp, l),
+    }
+    LRESULT(0)
+}
+pub fn aberta() -> Option<Fase> { unsafe { V.as_ref().map(|j| j.fase.clone()) } }
+/// Mostra (ou atualiza) o aviso sem roubar o foco de quem está usando o PC.
+pub fn mostra_aviso(f: Fase, mudo: bool) { unsafe {
+    if let Some(j) = V.as_mut() { if !matches!(j.fase, Fase::Baixando(_)) { j.troca(f); j.lugar(); mostra(j.hwnd, &j.desenha()); j.acorda(); } return; }
+    let Ok(inst) = GetModuleHandleW(None).map(HINSTANCE::from) else { return };
+    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: w!("GotaAviso"), ..Default::default() });
+    let mut j = Box::new(Aviso::novo(f, GetDpiForSystem() as f32 / 96.0, mudo));
+    let Ok(h) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, w!("GotaAviso"), w!("Atualização do Gota"), WS_POPUP, -20000, 0, 10, 10, None, None, Some(inst), None) else { return };
+    j.hwnd = h; j.lugar(); mostra(h, &j.desenha()); V = Box::into_raw(j); let _ = ShowWindow(h, SW_SHOWNOACTIVATE); if let Some(j) = V.as_mut() { j.acorda(); }
+} }
+
+/// Grava cada tela do aviso em BMP, sem abrir janela, e confere as regras de versão.
+pub fn fotos(pasta: &str) {
+    let t = "versao=1.10.0\nsha256=".to_string() + &"a".repeat(64) + "\nbytes=900000\n[1.10.0]\n- Widget de clima, com previsão para os próximos dias\n- Os cantos agora vão até o formato de pílula\n[1.9.0]\n- O player mostra a letra da música\n[1.0.0]\n- Primeira versão\n";
+    let n = le(&t, "1.2.0").unwrap().unwrap(); assert_eq!(n.notas.len(), 3); assert_eq!(le(&t, "1.9.0").unwrap().unwrap().notas.len(), 2);
+    assert_eq!(le(&t, "1.10.0"), Ok(None)); assert_eq!(le(&t, "1.11.0"), Ok(None)); assert!(le("<html>404</html>", "1.0.0").is_err()); assert!(le("versao=2.0.0\nbytes=900000\nsha256=curto", "1.0.0").is_err()); assert!(le("versao=2.0\n", "1.0.0").is_err());
+    assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    for (k, f) in [("nova", Fase::Nova(n.clone())), ("baixando", Fase::Baixando(n.clone())), ("procurando", Fase::Procurando), ("emdia", Fase::EmDia), ("feita", log(Some("1.0.0"))), ("log", log(None)), ("erro", Fase::Erro("Sem conexão com a internet".into(), None))] {
+        let mut j = Aviso::novo(f, 1.0, true); j.entra.fixa(1.0); j.prog.fixa(0.62); j.vida = 0.4; let _ = std::fs::write(format!("{pasta}/aviso_{k}.bmp"), bmp(&j.desenha()));
+    }
+    assert!(!notas(LOG, |v| Some(v) == numero(VERSAO)).is_empty(), "falta a seção desta versão no novidades.txt"); assert_eq!(notas(&t, |v| v < (1, 9, 0)), ["Primeira versão"]);
+    println!("regras de versão ok");
+}

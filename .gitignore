@@ -1,0 +1,9 @@
+target/
+node_modules/
+.vercel/
+gota.cfg
+LANCAR.md
+# o executável sai do lanca.ps1 e fica no site; os vídeos são gerados pelo que está em video/
+*.exe
+*.mp4
+*.wav

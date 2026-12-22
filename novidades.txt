@@ -1,0 +1,14 @@
+[1.3.0]
+- O painel mostra a versão instalada
+- Botão Verificar atualização no rodapé do painel
+
+[1.2.0]
+- Placa de vídeo no widget de desempenho, com uso e temperatura
+- Escolha quais discos aparecem, na aba Desempenho do painel
+- Temperatura do processador, com o Core Temp ou o MSI Afterburner aberto
+
+[1.1.0]
+- O app avisa quando sai versão nova e deixa atualizar ou pular
+- Depois de atualizar, mostra o que mudou; a lista também fica no menu da gota
+- Corrigido: o Gota podia travar o clique do mouse na área de trabalho
+- Corrigido: o texto dos widgets aparecia duplicado ao mexer nos cantos
