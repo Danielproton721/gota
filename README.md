@@ -31,7 +31,7 @@ Este resumo só ajuda a entender; o que vale é o texto da licença. Para uso co
   - *Estilos*: relógio (vidro, placa, ponteiros), 12 ou 24 horas, traço, data, e player (completo, compacto, capa grande).
   - *Widgets*: quais aparecem na tela, tamanho e iniciar com o Windows.
   - *Desempenho*: processador, placa de vídeo, memória, temperaturas e quais discos aparecem (até seis).
-  - No rodapé ficam a versão instalada e o botão *Verificar atualização*, que vira *Atualizar para a x.y.z* quando há versão nova.
+  - No rodapé ficam a versão instalada e o botão *Verificar atualização*, que vira *Atualizar para a x.y.z* quando há versão nova. *Relatar bug* abre um formulário no site.
 
 **Temperaturas.** A da placa de vídeo vem do próprio Windows e vale para NVIDIA, AMD e Intel. A do processador o Windows não entrega
 a programas comuns: o Gota a lê do Core Temp ou do MSI Afterburner quando um deles está aberto, ou da zona térmica da placa-mãe,
@@ -65,6 +65,10 @@ Para ensaiar sem publicar: `GOTA_TESTE=<pasta>` com `GOTA_ORIGEM=<porta>` faz o 
 
 `site/` é uma página pronta, sem dependências: basta hospedar a pasta inteira, com o instalador dentro.
 A abertura guiada pela rolagem está em `site/viagem.js`; sem WebGL2 ou com movimento reduzido, a página cai numa versão simples.
+
+O formulário de `site/relatar.html` manda o relato para `site/api/relato.mjs`, que cria uma issue neste repositório com a etiqueta `relato`. Quem relata não precisa de conta.
+A função usa a variável `GITHUB_RELATOS`, uma chave do GitHub só com permissão de escrever issues aqui. Sem ela, a página oferece abrir o GitHub com o texto preenchido.
+Para conferir a função sem rede: `node testes/relato.mjs`.
 
 ## Vídeo
 

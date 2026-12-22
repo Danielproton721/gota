@@ -12,8 +12,9 @@ use windows::Win32::UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, Win
 
 const L: f32 = 420.0;
 const A: f32 = 716.0;
-/// Botão de atualização, no rodapé: x, y, largura e altura.
-const BUSCA: [f32; 4] = [218.0, 670.0, 182.0, 32.0];
+/// Botões do rodapé: x, y, largura e altura.
+const RELATO: [f32; 4] = [116.0, 670.0, 106.0, 32.0];
+const BUSCA: [f32; 4] = [230.0, 670.0, 170.0, 32.0];
 const RAIO: f32 = 32.0;
 const PREVIA: (f32, f32, f32, f32) = (20.0, 60.0, 380.0, 132.0);
 /// Trilho das barras: x inicial e largura.
@@ -21,7 +22,7 @@ const TRILHO: (f32, f32) = (134.0, 206.0);
 
 /// Tudo em que dá para clicar. `E` é ajuste do tema (CANTOS...), `G` é geral; o segundo número é o valor.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Id { Fechar, Tema(u8), Aba(u8), Barra(usize), E(usize, u8), G(usize, u8), ViraE(usize), ViraG(usize), Widget(usize), Disco(u8), Auto, Padrao, Busca }
+enum Id { Fechar, Tema(u8), Aba(u8), Barra(usize), E(usize, u8), G(usize, u8), ViraE(usize), ViraG(usize), Widget(usize), Disco(u8), Auto, Padrao, Busca, Relato }
 
 pub struct Painel { pub hwnd: HWND, cfg: Config, auto: bool, aba: u8, e: f32, fundo: Pincel, molas: Vec<(u16, Mola)>, sobre: Option<Id>, apertado: Option<Id>, ult: Instant, sdf: (String, Vec<f32>), pronta: Option<(Config, u8, String, Vec<u8>)>, andando: bool,
     /// Discos do PC e se há de onde ler a temperatura do processador (None até a primeira leitura).
@@ -66,7 +67,7 @@ impl Painel {
             3 => { for (k, _, y) in MEDIDAS { vira(&mut v, Id::ViraG(k), y); } for (i, d) in self.lista().iter().enumerate() { let (x, y) = disco_em(i); v.push((Id::Disco(d.0), [x, y, 120.0, 36.0])); } }
             _ => { vira(&mut v, Id::ViraG(ESCONDIDO), 318.0); for i in 0..N { vira(&mut v, Id::Widget(i), widget_y(i)); } seg(&mut v, &|i| Id::G(TAMANHO, i), 3, 548.0); vira(&mut v, Id::Auto, 590.0); }
         }
-        v.push((Id::Padrao, [L / 2.0 - 90.0, 622.0, 180.0, 32.0])); v.push((Id::Busca, BUSCA)); v
+        v.push((Id::Padrao, [L / 2.0 - 90.0, 622.0, 180.0, 32.0])); v.push((Id::Busca, BUSCA)); v.push((Id::Relato, RELATO)); v
     }
     /// Os discos que existem e os escolhidos que estão desligados (para poder tirar).
     fn lista(&self) -> Vec<(u8, String)> {
@@ -84,7 +85,7 @@ impl Painel {
             // com tudo escondido, escolher um widget mostra só ele
             Id::Widget(i) => if self.cfg.ger[ESCONDIDO] == 1 { self.cfg.ger[ESCONDIDO] = 0; self.cfg.ligado = std::array::from_fn(|k| k == i); } else { self.cfg.ligado[i] = !self.cfg.ligado[i]; },
             Id::Disco(l) => { let b = 1 << (l - b'A'); if self.cfg.discos & b != 0 || (self.cfg.discos.count_ones() as usize) < widgets::MAX_DISCOS { self.cfg.discos ^= b; } }
-            Id::Auto => self.auto = !self.auto, Id::Padrao => self.cfg.restaura(), Id::Fechar | Id::Busca => {}
+            Id::Auto => self.auto = !self.auto, Id::Padrao => self.cfg.restaura(), Id::Fechar | Id::Busca | Id::Relato => {}
         }
         antes != (self.cfg.clone(), self.auto, self.aba)
     }
@@ -166,11 +167,14 @@ impl Painel {
             }
         }
         p.texto(if c.vista { "Restaurar o Windows Vista" } else { "Restaurar o Liquid Glass" }, L / 2.0, 643.0, 13.5, Semi, Meio, if self.sobre == Some(Id::Padrao) { BRANCO } else { SUAVE }, 0.0);
-        // rodapé: a versão instalada e o botão que procura (ou baixa) a mais nova
-        let nova = crate::app().and_then(|a| a.nova.as_ref().map(|n| n.versao.clone())); let q = (self.sobre == Some(Id::Busca)) as u8 as f32; let k = self.m(120, (self.apertado == Some(Id::Busca)) as u8 as f32) * 2.0;
+        // rodapé: a versão instalada, o relato de bug e o botão que procura (ou baixa) a mais nova
+        let nova = crate::app().and_then(|a| a.nova.as_ref().map(|n| n.versao.clone()));
         p.barra(24.0, 660.0, L - 48.0, 1.0, 0.5, rgb(0xffffff, 0.10)); p.texto(&format!("Gota {}", crate::novidades::VERSAO), 24.0, 691.0, 13.5, Semi, Esq, SUAVE, 0.0);
-        let [x, y, w, h] = BUSCA; p.barra(x + k, y + k * 0.4, w - 2.0 * k, h - 0.8 * k, h / 2.0 - 0.4 * k, rgb(0xffffff, if nova.is_some() { 0.92 + 0.08 * q } else { 0.12 + 0.07 * q }));
-        p.texto(&nova.as_ref().map_or("Verificar atualização".into(), |n| format!("Atualizar para a {n}")), x + w / 2.0, y + 21.0, 13.5, Semi, Meio, if nova.is_some() { rgb(0x1d1d1f, 1.0) } else { BRANCO }, 0.0);
+        let busca = nova.as_ref().map_or("Verificar atualização".into(), |n| format!("Atualizar para a {n}"));
+        for (i, (id, [x, y, w, h], t, claro)) in [(Id::Relato, RELATO, "Relatar bug", false), (Id::Busca, BUSCA, busca.as_str(), nova.is_some())].into_iter().enumerate() {
+            let q = (self.sobre == Some(id)) as u8 as f32; let k = self.m(120 + i as u16, (self.apertado == Some(id)) as u8 as f32) * 2.0;
+            p.barra(x + k, y + k * 0.4, w - 2.0 * k, h - 0.8 * k, h / 2.0 - 0.4 * k, rgb(0xffffff, if claro { 0.92 + 0.08 * q } else { 0.12 + 0.07 * q })); p.texto(t, x + w / 2.0, y + 21.0, 13.5, Semi, Meio, if claro { rgb(0x1d1d1f, 1.0) } else { BRANCO }, 0.0);
+        }
         p
     }
     fn cartao(&mut self, p: &mut Pincel, y: f32, i: u8, player: bool) {
@@ -223,6 +227,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
             else if j.alvo(x, y) == Some(id) {
                 if id == Id::Fechar { let _ = DestroyWindow(h); return LRESULT(0); }
                 if id == Id::Busca { if let Some(a) = crate::app() { a.verifica(); } return LRESULT(0); }
+                if id == Id::Relato { crate::novidades::relata(j.cfg.vista); return LRESULT(0); }
                 if j.muda(id, x) { if id == Id::Auto { crate::inicia_com_windows(Some(j.auto)); } else if !matches!(id, Id::Aba(_)) { manda(j, true); } }
             }
         }

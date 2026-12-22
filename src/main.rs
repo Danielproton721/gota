@@ -314,6 +314,7 @@ fn menu(i: Option<usize>) { unsafe {
     let _ = AppendMenuW(m, MF_STRING, 82, &HSTRING::from(format!("Novidades do Gota {}...", novidades::VERSAO)));
     let _ = AppendMenuW(m, MF_STRING | if c.ger[AVISOS] == 1 { MF_CHECKED } else { MF_UNCHECKED }, 81, w!("Avisar sobre versões novas"));
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
+    let _ = AppendMenuW(m, MF_STRING, 83, w!("Relatar um bug..."));
     let _ = AppendMenuW(m, MF_STRING, 99, w!("Sair do Gota"));
     let mut p = POINT::default(); let _ = GetCursorPos(&mut p); let _ = SetForegroundWindow(dono);
     let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, None, dono, None).0 as usize;
@@ -326,6 +327,7 @@ fn menu(i: Option<usize>) { unsafe {
         60..=69 => n.ligado[id - 60] = false,
         71 => n.ger[ESCONDIDO] = 1 - n.ger[ESCONDIDO],
         80 => { a.verifica(); return; }
+        83 => { novidades::relata(a.cfg.vista); return; }
         82 => { novidades::mostra_aviso(novidades::log(None), a.mudo); return; }
         81 => n.ger[AVISOS] = 1 - n.ger[AVISOS],
         99 => { PostQuitMessage(0); return; }

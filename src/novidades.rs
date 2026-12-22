@@ -13,7 +13,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::{LibraryLoader::GetModuleHandleW, Registry::*};
 use windows::Win32::UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*};
 
 /// Onde o site está publicado. Quem já instalou procura aqui: se mudar de endereço, mantenha este no ar.
@@ -101,6 +101,21 @@ pub fn ocupado() -> bool { unsafe {
     let (mut r, mut m) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() }); let _ = GetWindowRect(h, &mut r); let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m); let t = m.rcMonitor;
     r.left <= t.left && r.top <= t.top && r.right >= t.right && r.bottom >= t.bottom
 } }
+
+/// Abre no navegador o formulário de bug, já com a versão e o básico do PC. Vai depois do #, que o navegador não manda ao site:
+/// a pessoa vê a lista na página e pode desligar antes de enviar.
+pub fn relata(vista: bool) { unsafe {
+    let mut b = [0u16; 16]; let mut n = size_of_val(&b) as u32;
+    let _ = RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), w!("CurrentBuild"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut n));
+    let win = String::from_utf16_lossy(&b); let win = win.trim_end_matches('\0');
+    let u = endereco(win, vista, &crate::sensores::placa(), GetSystemMetrics(SM_CMONITORS));
+    if std::env::var_os("GOTA_TESTE").is_some() { eprintln!("relato: {u}"); return; }
+    ShellExecuteW(None, w!("open"), &HSTRING::from(u), None, None, SW_SHOWNORMAL);
+} }
+fn endereco(win: &str, vista: bool, video: &str, telas: i32) -> String {
+    let cod = |t: &str| t.bytes().map(|c| if c.is_ascii_alphanumeric() || b"-._".contains(&c) { (c as char).to_string() } else { format!("%{c:02X}") }).collect::<String>();
+    format!("https://{SITE}/relatar#versao={VERSAO}&windows={}&tema={}&video={}&telas={telas}", cod(win), cod(if vista { "Windows Vista" } else { "Liquid Glass" }), cod(video))
+}
 
 static BAIXADO: AtomicU32 = AtomicU32::new(0);
 static FIM: Mutex<Option<Res<()>>> = Mutex::new(None);
@@ -245,5 +260,6 @@ pub fn fotos(pasta: &str) {
         let mut j = Aviso::novo(f, 1.0, true); j.entra.fixa(1.0); j.prog.fixa(0.62); j.vida = 0.4; let _ = std::fs::write(format!("{pasta}/aviso_{k}.bmp"), bmp(&j.desenha()));
     }
     assert!(!notas(LOG, |v| Some(v) == numero(VERSAO)).is_empty(), "falta a seção desta versão no novidades.txt"); assert_eq!(notas(&t, |v| v < (1, 9, 0)), ["Primeira versão"]);
+    assert!(endereco("22631", true, "AMD Radeon(TM) & Cia", 2).ends_with("&windows=22631&tema=Windows%20Vista&video=AMD%20Radeon%28TM%29%20%26%20Cia&telas=2"));
     println!("regras de versão ok");
 }

@@ -45,15 +45,21 @@ impl Contador {
 }
 impl Drop for Contador { fn drop(&mut self) { if !self.q.0.is_null() { unsafe { PdhCloseQuery(self.q); } } } }
 
+/// O nome da placa de vídeo, para o relato de bug.
+pub fn placa() -> String { Video::desc().map(|d| String::from_utf16_lossy(&d.Description).trim_end_matches('\0').trim().to_string()).unwrap_or_default() }
+
 /// Placa de vídeo. O caminho é do Windows, não do fabricante: vale para NVIDIA, AMD e Intel.
 struct Video { h: u32, luid: String, c: Option<Contador> }
 impl Video {
     /// A placa com mais memória própria (num notebook, a dedicada).
-    fn acha() -> Option<Self> { unsafe {
+    fn desc() -> Option<DXGI_ADAPTER_DESC1> { unsafe {
         let f: IDXGIFactory1 = CreateDXGIFactory1().ok()?; let mut melhor: Option<DXGI_ADAPTER_DESC1> = None;
         for i in 0..16 { let Ok(a) = f.EnumAdapters1(i) else { break }; let Ok(d) = a.GetDesc1() else { continue };
             if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 && melhor.is_none_or(|m| d.DedicatedVideoMemory > m.DedicatedVideoMemory) { melhor = Some(d); } }
-        let l = melhor?.AdapterLuid; let mut o = D3DKMT_OPENADAPTERFROMLUID { AdapterLuid: l, hAdapter: 0 }; if D3DKMTOpenAdapterFromLuid(&mut o).is_err() { return None; }
+        melhor
+    } }
+    fn acha() -> Option<Self> { unsafe {
+        let l = Self::desc()?.AdapterLuid; let mut o = D3DKMT_OPENADAPTERFROMLUID { AdapterLuid: l, hAdapter: 0 }; if D3DKMTOpenAdapterFromLuid(&mut o).is_err() { return None; }
         Some(Self { h: o.hAdapter, luid: format!("luid_0x{:08x}_0x{:08x}_", l.HighPart, l.LowPart), c: Contador::novo(w!("\\GPU Engine(*)\\Utilization Percentage")) })
     } }
     /// De 0 a 1: o motor mais ocupado (3D, vídeo, cópia...), somando todos os programas.
