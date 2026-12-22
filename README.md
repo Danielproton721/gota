@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Widgets de vidro para a área de trabalho do Windows, em Rust.</strong><br>
-  Relógio, calendário, desempenho e música num vidro que entorta o que está atrás<br>e abre a luz em cores nas quinas.
+  Relógio, calendário, desempenho e música num vidro que entorta o que está atrás e abre a luz em cores nas quinas.
 </p>
 
 <p align="center">
@@ -29,7 +29,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/tema-liquid.webp" width="100%" alt="Widgets do Gota no tema Liquid Glass">
+  <a href="https://gota-widgets.vercel.app/video"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/tema-liquid.webp"><img src="docs/demo.webp" width="100%" alt="Demonstração: widgets de vidro se fundindo, mudando de forma e trocando de tema"></picture></a>
+  <br>
+  <sub><a href="https://gota-widgets.vercel.app/video">Ver o vídeo completo, com som</a> (42 segundos)</sub>
 </p>
 
 ## Como fica
