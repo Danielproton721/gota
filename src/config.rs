@@ -45,7 +45,9 @@ const GERAL: [Opcao; NG] = [("bolhas", 2, [0; NT]), ("tamanho", 2, [1; NT]), ("d
     ("processador", 1, [1; NT]), ("placa_de_video", 1, [1; NT]), ("memoria", 1, [1; NT]), ("temperaturas", 1, [1; NT])];
 
 #[derive(Clone, PartialEq)]
-pub struct Config { pub tema: u8, pub est: [[u8; NE]; NT], pub ger: [u8; NG], pub pos: [Option<(f32, f32)>; N], pub ligado: [bool; N],
+pub struct Config { pub tema: u8, pub est: [[u8; NE]; NT], pub ger: [u8; NG], pub pos: [Option<(f32, f32)>; N],
+    /// Escala em que cada posição foi gravada: se o zoom mudou desde então, os vizinhos se reacomodam.
+    pub escala: [f32; N], pub ligado: [bool; N],
     /// Versão que o usuário escolheu pular.
     pub pula: String,
     /// Discos no widget de desempenho, um bit por letra (A = 1).
@@ -57,7 +59,7 @@ fn arquivo() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_
 
 impl Config {
     pub fn padrao() -> Self {
-        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], ligado: [true; N], pula: String::new(), discos: 1 << (crate::sensores::principal() - b'A') }
+        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], escala: [0.0; N], ligado: [true; N], pula: String::new(), discos: 1 << (crate::sensores::principal() - b'A') }
     }
     /// Ajuste de aparência do tema em uso.
     pub fn e(&self, i: usize) -> u8 { self.est[self.tema as usize][i] }
@@ -84,6 +86,7 @@ impl Config {
             else if let Some((t, n)) = k.split_once('.') {
                 if let (Some(t), Some(i)) = (TEMAS.iter().position(|x| *x == t), ESTILO.iter().position(|o| o.0 == n)) { num(&ESTILO[i], &mut self.est[t][i]); }
             }
+            else if let Some(i) = k.strip_prefix("escala").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) { if let Some(e) = v.parse::<f32>().ok().filter(|e| (0.3..10.0).contains(e)) { self.escala[i] = e; } }
             else if let Some(i) = k.strip_prefix("widget").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) {
                 let p: Vec<&str> = v.split(',').collect();
                 if p.len() == 3 { self.ligado[i] = p[0].trim() == "1"; if let (Ok(x), Ok(y)) = (p[1].trim().parse(), p[2].trim().parse()) { self.pos[i] = Some((x, y)); } }
@@ -96,7 +99,7 @@ impl Config {
         s += &format!("discos={}\n", (0..26u8).filter(|i| self.discos >> i & 1 == 1).map(|i| (b'A' + i) as char).collect::<String>());
         if !self.pula.is_empty() { s += &format!("pula={}\n", self.pula); }
         for t in 0..NT { for (o, v) in ESTILO.iter().zip(&self.est[t]) { s += &format!("{}.{}={v}\n", TEMAS[t], o.0); } }
-        for i in 0..N { if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } }
+        for i in 0..N { if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } if self.escala[i] > 0.0 { s += &format!("escala{i}={:.3}\n", self.escala[i]); } }
         s
     }
     pub fn grava(&self) { let _ = std::fs::write(arquivo(), self.texto()); }

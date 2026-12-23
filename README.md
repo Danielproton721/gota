@@ -90,6 +90,7 @@ Uso do processador, da placa de vídeo e da memória, temperaturas e os discos q
 - **Widgets que se fundem.** Chegue um perto do outro e eles se juntam como gotas. Ao soltar, cada um encaixa no alinhamento do vizinho.
 - **Música do que já está tocando.** Mostra e controla qualquer player que use os controles de mídia do Windows, como Spotify e navegador.
 - **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra, bolhas e tamanho. Cada tema guarda os próprios ajustes, e o painel, o menu e os avisos mudam de cara junto.
+- **Certo em cada monitor.** Cada widget segue o zoom do monitor em que está e o tamanho de texto escolhido no Windows. O painel abre na tela em que você clicou.
 - **Leve.** Menos de 1% do processador e cerca de 50 MB de memória, medidos num Ryzen 5 2400G com RTX 3050. Se uma janela cobre os widgets, ele para de desenhar.
 - **Um arquivo só.** O instalador tem 1 MB, não pede administrador e sai por Configurações > Aplicativos.
 - **Atualiza sozinho, se você quiser.** O app avisa quando sai versão nova, mostra o que mudou e deixa atualizar ou pular.

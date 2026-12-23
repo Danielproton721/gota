@@ -9,7 +9,7 @@ use windows::core::{w, Interface, GUID, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::{Com::*, LibraryLoader::GetModuleHandleW, Registry::*};
-use windows::Win32::UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*};
+use windows::Win32::UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*};
 
 type Res<T> = std::result::Result<T, String>;
 fn txt<E: std::fmt::Display>(o: &str) -> impl Fn(E) -> String + '_ { move |e| format!("{o}: {e}") }
@@ -171,7 +171,7 @@ impl Janela {
     fn passo(&mut self) {
         let dt = self.ult.elapsed().as_secs_f32().min(0.05); self.ult = Instant::now();
         for m in [&mut self.auto, &mut self.mesa, &mut self.prog, &mut self.aperto].into_iter().chain(&mut self.sel) { m.passo(dt); }
-        let e = self.e; self.bolhas.ambiente(dt, &[(L / 2.0 * e, (A - 60.0) * e, L / 2.0 * e, 30.0 * e)], e); self.bolhas.passo(dt, e);
+        let e = self.e; self.bolhas.ambiente(dt, &[(L / 2.0 * e, (A - 60.0) * e, L / 2.0 * e, 30.0 * e, e)]); self.bolhas.passo(dt);
     }
     fn desenha(&self) -> Pincel {
         let e = self.e; let mut p = self.fundo.clone();
@@ -268,7 +268,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
         WM_LBUTTONDOWN => { let (x, y) = xy(); j.apertado = j.alvo(x, y); j.aperto.alvo = 1.0; SetCapture(h); }
         WM_LBUTTONUP => { let _ = ReleaseCapture(); j.aperto.alvo = 0.0; let (x, y) = xy(); if let Some(a) = j.apertado { if j.alvo(x, y) == Some(a) { aciona(h, j, a); } } }
         WM_KEYDOWN => match VIRTUAL_KEY(wp.0 as u16) { VK_RETURN => aciona(h, j, Alvo::Botao), VK_ESCAPE => aciona(h, j, Alvo::Fechar), _ => {} },
-        WM_FIM => if let Some(r) = FIM.lock().unwrap().take() { match r { Ok(()) => { j.fase = Fase::Pronto; let e = j.e; for i in 0..14 { let x = L * e * (0.12 + 0.76 * i as f32 / 13.0); let r = j.bolhas.sorte.entre(4.0, 13.0) * e; let v = j.bolhas.sorte.entre(-160.0, -60.0) * e; j.bolhas.solta(x, (A - 40.0) * e, 0.0, v, r); } } Err(t) => j.fase = Fase::Erro(t) } },
+        WM_FIM => if let Some(r) = FIM.lock().unwrap().take() { match r { Ok(()) => { j.fase = Fase::Pronto; let e = j.e; for i in 0..14 { let x = L * e * (0.12 + 0.76 * i as f32 / 13.0); let r = j.bolhas.sorte.entre(4.0, 13.0) * e; let v = j.bolhas.sorte.entre(-160.0, -60.0) * e; j.bolhas.solta(x, (A - 40.0) * e, 0.0, v, r, e); } } Err(t) => j.fase = Fase::Erro(t) } },
         WM_CLOSE => aciona(h, j, Alvo::Fechar),
         _ => return DefWindowProcW(h, m, wp, l),
     }
@@ -276,12 +276,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
 }
 
 pub fn janela(remover: bool) -> windows::core::Result<()> { unsafe {
-    let e = GetDpiForSystem() as f32 / 96.0; J = Box::leak(Box::new(Janela::nova(remover, e)));
+    let t = crate::tela::do_mouse(); let e = t.janela(A); J = Box::leak(Box::new(Janela::nova(remover, e)));
     if let (Some(j), Ok(l)) = (J.as_mut(), Locais::acha()) { j.escolhe(tema_atual(&l)); for m in &mut j.sel { m.fixa(m.alvo); } }
     let inst: HINSTANCE = GetModuleHandleW(None)?.into(); let ic = LoadIconW(Some(inst), PCWSTR(1 as _)).unwrap_or_default();
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, hIcon: ic, lpszClassName: w!("GotaInstalador"), ..Default::default() });
-    let (w, h) = ((L * e) as i32, (A * e) as i32); let mut a = RECT::default(); let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut a as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-    let hw = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, w!("GotaInstalador"), if remover { w!("Remover o Gota") } else { w!("Instalar o Gota") }, WS_POPUP, (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, None, None, Some(inst), None)?;
+    let (w, h) = ((L * e) as i32, (A * e) as i32); let (x, y) = t.centro(w, h);
+    let hw = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, w!("GotaInstalador"), if remover { w!("Remover o Gota") } else { w!("Instalar o Gota") }, WS_POPUP, x, y, w, h, None, None, Some(inst), None)?;
     if let Some(j) = J.as_ref() { mostra(hw, &j.desenha()); }
     let _ = ShowWindow(hw, SW_SHOW); let _ = SetForegroundWindow(hw); SetTimer(Some(hw), 1, 16, None);
     let mut m = MSG::default(); while GetMessageW(&mut m, None, 0, 0).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }

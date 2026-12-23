@@ -60,6 +60,7 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 | `src/pele.rs` | a cara do painel e dos avisos em cada tema |
 | `src/fundo.rs` | captura ao vivo do papel de parede (funciona com Wallpaper Engine) |
 | `src/gpu.rs` | Direct3D e DirectComposition |
+| `src/tela.rs` | monitores, zoom de cada um e tamanho do texto do Windows |
 | `src/fisica.rs` | molas e bolhas |
 | `src/sensores.rs` | uso, temperaturas e discos, numa tarefa separada |
 | `src/widgets.rs` | o conteúdo e os estilos de cada widget |

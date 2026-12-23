@@ -1,3 +1,10 @@
+[1.6.0]
+- O painel abre no monitor em que você clicou
+- Monitores com zoom diferente: cada widget fica do tamanho certo onde está
+- Widgets, painel e avisos seguem o tamanho do texto escolhido no Windows, em Acessibilidade
+- Aba Vidro mais organizada, com as barras separadas das chaves
+- Corrigido: com o zoom do Windows em 150%, o relógio nascia em cima do calendário
+
 [1.5.0]
 - Tema Windows 98: janelas cinza, botões em relevo e seis cores de título
 - O painel, o menu e os avisos agora mudam de cara junto com o tema

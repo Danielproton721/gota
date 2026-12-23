@@ -32,7 +32,9 @@ impl Sorte {
     pub fn entre(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.f() }
 }
 
-pub struct Bolha { pub x: f32, pub y: f32, pub vx: f32, pub vy: f32, pub r: f32, alvo_r: f32, idade: f32, vida: f32, fase: f32, estourando: f32, gotinha: bool }
+pub struct Bolha { pub x: f32, pub y: f32, pub vx: f32, pub vy: f32, pub r: f32, alvo_r: f32, idade: f32, vida: f32, fase: f32, estourando: f32, gotinha: bool,
+    /// Escala de onde ela nasceu.
+    pub e: f32 }
 
 pub const MAX_BOLHAS: usize = 40;
 
@@ -41,27 +43,27 @@ pub struct Bolhas { pub v: Vec<Bolha>, pub sorte: Sorte, espera: f32 }
 impl Bolhas {
     pub fn nova(semente: u32) -> Self { Self { v: Vec::with_capacity(MAX_BOLHAS), sorte: Sorte::nova(semente), espera: 0.4 } }
 
-    pub fn solta(&mut self, x: f32, y: f32, vx: f32, vy: f32, r: f32) {
+    pub fn solta(&mut self, x: f32, y: f32, vx: f32, vy: f32, r: f32, e: f32) {
         if self.v.len() >= MAX_BOLHAS { return; }
         let (vida, fase) = (self.sorte.entre(3.2, 6.5), self.sorte.entre(0.0, 6.28));
-        self.v.push(Bolha { x, y, vx, vy, r: 0.5, alvo_r: r, idade: 0.0, vida, fase, estourando: 0.0, gotinha: false });
+        self.v.push(Bolha { x, y, vx, vy, r: 0.5, alvo_r: r, idade: 0.0, vida, fase, estourando: 0.0, gotinha: false, e });
     }
 
     /// Bolha espontânea nascendo no pé de um widget: ela sobe por dentro do vidro e escapa pelo topo.
-    pub fn ambiente(&mut self, dt: f32, caixas: &[(f32, f32, f32, f32)], e: f32) {
+    pub fn ambiente(&mut self, dt: f32, caixas: &[(f32, f32, f32, f32, f32)]) {
         self.espera -= dt;
         if self.espera > 0.0 || caixas.is_empty() || self.v.len() > 12 { return; }
         self.espera = self.sorte.entre(0.7, 1.9);
         let c = caixas[((self.sorte.f() * caixas.len() as f32) as usize).min(caixas.len() - 1)];
         let (x, y) = (c.0 + self.sorte.entre(-0.82, 0.82) * c.2, c.1 + c.3 * self.sorte.entre(0.3, 0.8));
-        let r = (4.0 + 10.0 * self.sorte.f().powi(2)) * e;
-        self.solta(x, y, 0.0, 0.0, r);
+        let r = (4.0 + 10.0 * self.sorte.f().powi(2)) * c.4;
+        self.solta(x, y, 0.0, 0.0, r, c.4);
     }
 
-    pub fn passo(&mut self, dt: f32, e: f32) {
-        let mut novas: Vec<(f32, f32, f32, f32, f32)> = vec![];
+    pub fn passo(&mut self, dt: f32) {
+        let mut novas: Vec<(f32, f32, f32, f32, f32, f32)> = vec![];
         for b in &mut self.v {
-            b.idade += dt;
+            b.idade += dt; let e = b.e;
             if b.gotinha { b.vy += 420.0 * e * dt; } else {
                 let terminal = -(26.0 + b.alvo_r / e * 3.4) * e;      // as grandes sobem mais rápido
                 b.vy += (terminal - b.vy) * (1.0 - (-dt * 2.2).exp());
@@ -71,7 +73,7 @@ impl Bolhas {
             b.x += b.vx * dt; b.y += b.vy * dt;
             if b.idade > b.vida && b.estourando == 0.0 {
                 b.estourando = 1e-4;
-                if !b.gotinha { for i in 0..4 { let a = i as f32 * 1.57 + b.fase; novas.push((b.x + a.cos() * b.alvo_r, b.y + a.sin() * b.alvo_r, a.cos() * 70.0 * e, a.sin() * 70.0 * e - 40.0 * e, b.alvo_r * 0.2)); } }
+                if !b.gotinha { for i in 0..4 { let a = i as f32 * 1.57 + b.fase; novas.push((b.x + a.cos() * b.alvo_r, b.y + a.sin() * b.alvo_r, a.cos() * 70.0 * e, a.sin() * 70.0 * e - 40.0 * e, b.alvo_r * 0.2, e)); } }
             }
             if b.estourando > 0.0 {
                 b.estourando += dt;
@@ -83,7 +85,7 @@ impl Bolhas {
         }
         self.v.retain(|b| b.estourando < 0.13);
         for n in novas {
-            if self.v.len() < MAX_BOLHAS { self.v.push(Bolha { x: n.0, y: n.1, vx: n.2, vy: n.3, r: n.4, alvo_r: n.4, idade: 0.0, vida: 0.28, fase: 0.0, estourando: 0.0, gotinha: true }); }
+            if self.v.len() < MAX_BOLHAS { self.v.push(Bolha { x: n.0, y: n.1, vx: n.2, vy: n.3, r: n.4, alvo_r: n.4, idade: 0.0, vida: 0.28, fase: 0.0, estourando: 0.0, gotinha: true, e: n.5 }); }
         }
     }
 }

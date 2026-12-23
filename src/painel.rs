@@ -4,13 +4,14 @@ use crate::fisica::Mola;
 use crate::retro::CORES;
 use crate::pele::Pele;
 use crate::pincel::{ret, rgb, sdf_hora, Cor, Lado::*, Peso::*, Pincel};
+use crate::tela::{self, Tela};
 use crate::ui::*;
 use crate::widgets::{self, N, NOMES, RAIO_DISCO, TRACOS};
 use std::time::Instant;
 use windows::core::{w, Result, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+use windows::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
 pub const L: f32 = 420.0;
 pub const A: f32 = 716.0;
@@ -33,7 +34,9 @@ pub struct Painel { pub hwnd: HWND, cfg: Config, auto: bool, aba: u8, e: f32, fu
 static mut P: *mut Painel = std::ptr::null_mut();
 const BARRAS: [(usize, &str); 5] = [(CANTOS, "Cantos"), (DESFOQUE, "Desfoque"), (OPACO, "Opacidade"), (REFRACAO, "Refração"), (PRISMA, "Prisma")];
 /// Barras da aba de aparência e a altura da primeira: no Windows 98 só há cor, opacidade e sombra.
-fn barras(c: &Config) -> (&'static [(usize, &'static str)], f32) { if c.w98() { (&[(OPACO, "Opacidade")], 434.0) } else { (&BARRAS, 310.0) } }
+fn barras(c: &Config) -> (&'static [(usize, &'static str)], f32) { if c.w98() { (&[(OPACO, "Opacidade")], 434.0) } else { (&BARRAS, 308.0) } }
+/// Distância entre as barras.
+const PASSO: f32 = 36.0;
 const CARTAO: (f32, f32) = (120.0, 130.0);
 fn cor_em(i: usize) -> (f32, f32) { (20.0 + CARTAO.1 * (i % 3) as f32, 320.0 + 45.0 * (i / 3) as f32) }
 fn widget_y(i: usize) -> f32 { 372.0 + i as f32 * 42.0 }
@@ -62,9 +65,9 @@ impl Painel {
         let vira = |v: &mut Vec<_>, id: Id, y: f32| v.push((id, [20.0, y - 19.0, L - 40.0, 38.0]));
         match self.aba {
             0 => {
-                let (b, y) = barras(&self.cfg); for (i, b) in b.iter().enumerate() { v.push((Id::Barra(b.0), [TRILHO.0 - 14.0, y + 37.0 * i as f32 - 17.0, TRILHO.1 + 28.0, 34.0])); }
+                let (b, y) = barras(&self.cfg); for (i, b) in b.iter().enumerate() { v.push((Id::Barra(b.0), [TRILHO.0 - 14.0, y + PASSO * i as f32 - 17.0, TRILHO.1 + 28.0, 34.0])); }
                 if self.cfg.w98() { for i in 0..CORES.len() { let (x, y) = cor_em(i); v.push((Id::Cor(i as u8), [x, y, CARTAO.0, 36.0])); } vira(&mut v, Id::ViraE(SOMBRA), 474.0); }
-                else { vira(&mut v, Id::ViraE(LUZ), 500.0); vira(&mut v, Id::ViraE(SOMBRA), 540.0); seg(&mut v, &|i| Id::G(BOLHAS, i), 3, 584.0); }
+                else { vira(&mut v, Id::ViraE(LUZ), 504.0); vira(&mut v, Id::ViraE(SOMBRA), 542.0); seg(&mut v, &|i| Id::G(BOLHAS, i), 3, 584.0); }
             }
             1 => {
                 for i in 0..3u8 { v.push((Id::E(ROSTO, i), [20.0 + 130.0 * i as f32, 318.0, 120.0, 74.0])); v.push((Id::E(PLAYER, i), [20.0 + 130.0 * i as f32, 538.0, 120.0, 74.0])); }
@@ -100,6 +103,16 @@ impl Painel {
         self.ult = Instant::now(); let mut anda = false;
         for m in self.molas.iter_mut().map(|m| &mut m.1).chain([&mut self.vira]) { m.passo(dt); anda |= !m.parada(); } anda
     }
+
+    /// Tamanho da janela em pixels.
+    fn medida(&self) -> (i32, i32) { ((L * self.e).round() as i32, (A * self.e).round() as i32) }
+    /// Refaz o desenho em outra escala. Devolve se mudou.
+    fn escala(&mut self, e: f32) -> bool {
+        if (e - self.e).abs() < 1e-3 { return false; }
+        self.e = e; self.fundo = self.pele.painel(L, A, e); self.pronta = None; self.saindo = (vec![], false); self.vira.fixa(1.0); true
+    }
+    /// Põe a janela com o canto em (x, y), já no tamanho certo.
+    unsafe fn poe(&mut self, x: i32, y: i32) { let (w, h) = self.medida(); let _ = SetWindowPos(self.hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE); let p = self.desenha(); mostra(self.hwnd, &p); }
 
     fn previa(&mut self, p: &mut Pincel) {
         // só recalcula a óptica quando algo dela muda; passar o mouse ou trocar de aba reaproveita
@@ -142,7 +155,7 @@ impl Painel {
         match self.aba {
             0 => {
                 let (lista, y0) = barras(&c); for (i, (k, n)) in lista.iter().enumerate() {
-                    let y = y0 + 37.0 * i as f32; rot(&mut p, n, y); let v = if self.apertado == Some(Id::Barra(*k)) { let v = c.f(*k); if let Some(m) = self.molas.iter_mut().find(|m| m.0 == 10 + i as u16) { m.1.fixa(v); } v } else { self.m(10 + i as u16, c.f(*k)) }.clamp(0.0, 1.0);
+                    let y = y0 + PASSO * i as f32; rot(&mut p, n, y); let v = if self.apertado == Some(Id::Barra(*k)) { let v = c.f(*k); if let Some(m) = self.molas.iter_mut().find(|m| m.0 == 10 + i as u16) { m.1.fixa(v); } v } else { self.m(10 + i as u16, c.f(*k)) }.clamp(0.0, 1.0);
                     let g = self.m(20 + i as u16, (self.apertado == Some(Id::Barra(*k))) as u8 as f32); pl.barra(&mut p, TRILHO.0, TRILHO.1, y, v, g);
                     pl.escreve(&mut p, &c.e(*k).to_string(), L - 22.0, y + 5.0, 14.0, Semi, Dir, suave, 0.0);
                 }
@@ -151,7 +164,8 @@ impl Painel {
                     com_chave(&mut p, "Sombra", 474.0); let v = self.m(31, c.f(SOMBRA)); pl.chave(&mut p, L, 474.0, v); pl.linha(&mut p, 24.0, 504.0, L - 48.0);
                     for (i, t) in ["No título de cada janela, o × esconde o widget e o ? abre", "este painel. No calendário, as setas trocam o mês e o ano;", "clique no dia grande para voltar a hoje."].into_iter().enumerate() { nota(&mut p, t, 24.0, 530.0 + 17.0 * i as f32); }
                 } else {
-                    for (i, (k, n, y)) in [(LUZ, "Luz nas bordas", 500.0), (SOMBRA, "Sombra", 540.0)].into_iter().enumerate() { com_chave(&mut p, n, y); let v = self.m(30 + i as u16, c.f(k)); pl.chave(&mut p, L, y, v); }
+                    pl.linha(&mut p, 24.0, 478.0, L - 48.0);
+                    for (i, (k, n, y)) in [(LUZ, "Luz nas bordas", 504.0), (SOMBRA, "Sombra", 542.0)].into_iter().enumerate() { com_chave(&mut p, n, y); let v = self.m(30 + i as u16, c.f(k)); pl.chave(&mut p, L, y, v); }
                     rot(&mut p, "Bolhas", 584.0); let v = self.m(32, c.ger[BOLHAS] as f32); pl.seletor(&mut p, 134.0, 568.0, 266.0, 32.0, &["Sempre", "Ao tocar", "Nunca"], v);
                 }
             }
@@ -252,6 +266,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
         }
         WM_MOUSEWHEEL => if let Some(Id::Barra(i)) = j.sobre { let t = j.cfg.tema as usize; let d = ((wp.0 >> 16) as i16 as i32).signum() * 2; j.cfg.est[t][i] = (j.cfg.est[t][i] as i32 + d).clamp(0, 100) as u8; manda(j, true); acorda(j); },
         WM_KEYDOWN => if VIRTUAL_KEY(wp.0 as u16) == VK_ESCAPE { let _ = DestroyWindow(h); },
+        // arrastaram o painel para um monitor com outro zoom
+        WM_DPICHANGED => { let r = *(l.0 as *const RECT); if j.escala(tela::em((r.left + r.right) / 2, (r.top + r.bottom) / 2).janela(A)) { j.poe(r.left, r.top); } }
         WM_CLOSE => { let _ = DestroyWindow(h); }
         WM_DESTROY => { let _ = KillTimer(Some(h), 1); let j = Box::from_raw(std::mem::replace(&mut *std::ptr::addr_of_mut!(P), std::ptr::null_mut())); drop(j); }
         _ => return DefWindowProcW(h, m, wp, l),
@@ -271,16 +287,26 @@ pub fn acorda() { unsafe { if let Some(j) = P.as_mut() {
     if j.aba == 3 && !j.andando { j.andando = true; j.ult = Instant::now(); SetTimer(Some(j.hwnd), 1, 16, None); }
 } } }
 
-/// `mudo` abre fora da tela, para os ensaios.
+/// O zoom do monitor ou o tamanho do texto do Windows mudou com o painel aberto?
+pub fn confere() { unsafe { if let Some(j) = P.as_mut() {
+    #[cfg(feature = "filme")] if crate::filme::escala_painel().is_some() { return; }
+    let t = tela::da_janela(j.hwnd); let (mut r, (w, h)) = (RECT::default(), j.medida()); let _ = GetWindowRect(j.hwnd, &mut r);
+    if j.apertado.is_none() && j.escala(t.janela(A)) { let (l, a) = j.medida(); j.poe(r.left + (w - l) / 2, (r.top + (h - a) / 2).max(t.trab.top)); }
+} } }
+
+/// Abre no meio do monitor em que o usuário clicou. `mudo` abre fora da tela, para os ensaios.
 pub fn abre(cfg: Config, auto: bool, mudo: bool) -> Result<()> { unsafe {
-    if let Some(j) = P.as_ref() { let _ = SetForegroundWindow(j.hwnd); return Ok(()); }
-    let e = GetDpiForSystem() as f32 / 96.0; let inst: HINSTANCE = GetModuleHandleW(None)?.into(); let ic = LoadIconW(Some(inst), PCWSTR(1 as _)).unwrap_or_default();
+    let t: Tela = tela::do_mouse();
+    if let Some(j) = P.as_mut() {
+        if !mudo && tela::da_janela(j.hwnd).id != t.id { j.escala(t.janela(A)); let (w, h) = j.medida(); let (x, y) = t.centro(w, h); j.poe(x, y); }
+        let _ = SetForegroundWindow(j.hwnd); return Ok(());
+    }
+    let e = t.janela(A); #[cfg(feature = "filme")] let e = crate::filme::escala_painel().unwrap_or(e);
+    let inst: HINSTANCE = GetModuleHandleW(None)?.into(); let ic = LoadIconW(Some(inst), PCWSTR(1 as _)).unwrap_or_default();
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, hIcon: ic, lpszClassName: w!("GotaPainel"), ..Default::default() });
-    let mut a = RECT::default(); let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut a as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-    let e = e.min((a.bottom - a.top) as f32 / (A + 24.0)); #[cfg(feature = "filme")] let e = crate::filme::escala_painel().unwrap_or(e);          // cabe inteiro em telas baixas (notebook de 768 linhas)
-    let (w, h) = ((L * e).round() as i32, (A * e).round() as i32);
-    let hw = CreateWindowExW(WS_EX_LAYERED | if mudo { WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE } else { WS_EX_APPWINDOW }, w!("GotaPainel"), w!("Personalizar o Gota"), WS_POPUP, if mudo { -20000 } else { (a.left + a.right - w) / 2 }, (a.top + a.bottom - h) / 2, w, h, None, None, Some(inst), None)?;
-    let mut j = Box::new(Painel::novo(cfg, auto, e)); j.hwnd = hw; let p = j.desenha(); P = Box::into_raw(j); if let Some(a) = crate::app() { a.mede(true); }
+    let mut j = Box::new(Painel::novo(cfg, auto, e)); let (w, h) = j.medida(); let (x, y) = t.centro(w, h);
+    let hw = CreateWindowExW(WS_EX_LAYERED | if mudo { WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE } else { WS_EX_APPWINDOW }, w!("GotaPainel"), w!("Personalizar o Gota"), WS_POPUP, if mudo { -20000 } else { x }, y, w, h, None, None, Some(inst), None)?;
+    j.hwnd = hw; let p = j.desenha(); P = Box::into_raw(j); if let Some(a) = crate::app() { a.mede(true); }
     mostra(hw, &p); if mudo { let _ = ShowWindow(hw, SW_SHOWNOACTIVATE); } else { let _ = ShowWindow(hw, SW_SHOW); let _ = SetForegroundWindow(hw); } Ok(())
 } }
 
@@ -294,6 +320,8 @@ pub fn toque(x0: f32, y0: f32, x1: f32, y1: f32) { unsafe {
 #[cfg(feature = "filme")] pub fn proximo() -> Option<Pincel> { unsafe { P.as_mut().map(|j| { j.passo(); j.desenha() }) } }
 #[cfg(feature = "filme")] pub fn fecha() { unsafe { if let Some(h) = P.as_ref().map(|j| j.hwnd) { let _ = DestroyWindow(h); } } }
 pub fn aberto() -> bool { unsafe { !P.is_null() } }
+/// Para os ensaios: canto, tamanho e escala do painel aberto.
+pub fn lugar() -> Option<(i32, i32, i32, i32, f32)> { unsafe { P.as_ref().map(|j| { let mut r = RECT::default(); let _ = GetWindowRect(j.hwnd, &mut r); (r.left, r.top, r.right - r.left, r.bottom - r.top, j.e) }) } }
 
 /// Grava as abas em BMP, sem abrir janela, com os ajustes dados.
 pub fn fotos(pasta: &str, cfg: &Config, nome: &str, e: f32) {

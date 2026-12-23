@@ -22,7 +22,8 @@ pub struct Gpu {
     pub w: u32, pub h: u32, pub atlas: (u32, u32), pub sdf_tam: (u32, u32), antes: Vec<RECT>, primeira: bool, pub fraca: bool, pub esc: u32,
 }
 
-pub type Regiao = (RECT, Vec<[f32; 4]>);
+/// Área a desenhar, as bolhas que a tocam e a escala dos widgets dela.
+pub type Regiao = (RECT, Vec<[f32; 4]>, f32);
 
 impl Gpu {
     pub fn nova(hwnd: HWND, w: u32, h: u32, atlas: (u32, u32), sdf_tam: (u32, u32), tela_real: bool) -> Result<Self> { unsafe {
@@ -85,9 +86,15 @@ impl Gpu {
     /// Troca o tamanho dos widgets sem reiniciar: só as texturas de conteúdo dependem da escala.
     pub fn escala(&mut self, atlas: (u32, u32), sdf_tam: (u32, u32)) -> Result<()> {
         let sr = D3D11_BIND_SHADER_RESOURCE.0 as u32; let d = &self.dev;
-        let n = || tex(d, atlas.0, atlas.1, DXGI_FORMAT_B8G8R8A8_UNORM, sr); let m = || tex(d, sdf_tam.0, sdf_tam.1, DXGI_FORMAT_R16_SNORM, sr);
-        let (c, s) = ([n()?, n()?], [m()?, m()?]); let (cs, ss) = ([srv(d, &c[0])?, srv(d, &c[1])?], [srv(d, &s[0])?, srv(d, &s[1])?]);
-        (self.cont, self.sdf, self.cont_srv, self.sdf_srv, self.atlas, self.sdf_tam) = (c, s, cs, ss, atlas, sdf_tam); Ok(())
+        if atlas != self.atlas {
+            let n = || tex(d, atlas.0, atlas.1, DXGI_FORMAT_B8G8R8A8_UNORM, sr); let c = [n()?, n()?];
+            self.cont_srv = [srv(d, &c[0])?, srv(d, &c[1])?]; (self.cont, self.atlas) = (c, atlas);
+        }
+        if sdf_tam != self.sdf_tam {
+            let n = || tex(d, sdf_tam.0, sdf_tam.1, DXGI_FORMAT_R16_SNORM, sr); let s = [n()?, n()?];
+            self.sdf_srv = [srv(d, &s[0])?, srv(d, &s[1])?]; (self.sdf, self.sdf_tam) = (s, sdf_tam);
+        }
+        Ok(())
     }
 
     pub fn fundo(&mut self, t: &ID3D11Texture2D) -> Result<()> { self.fundo = Some(srv(&self.dev, t)?); self.borrar = true; Ok(()) }
@@ -134,7 +141,8 @@ impl Gpu {
         c.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
         c.PSSetShaderResources(0, Some(&[Some(fundo), Some(self.niveis[0].srv.clone()), Some(self.sobes[1].srv.clone()),
             Some(self.cont_srv[0].clone()), Some(self.cont_srv[1].clone()), Some(self.sdf_srv[0].clone()), Some(self.sdf_srv[1].clone())]));
-        for (r, b) in regioes {                 // cada região só recebe as bolhas que a tocam
+        for (r, b, e) in regioes {              // cada região só recebe as bolhas que a tocam
+            cena.luz[2] = *e; cena.geral[3] = 20.0 * e; cena.retro[1] = e.round().max(1.0) * 2.0;
             let n = b.len().min(MAX_B); cena.b[..n].copy_from_slice(&b[..n]); cena.geral[1] = n as f32;
             c.UpdateSubresource(&self.cb, 0, None, cena as *const _ as _, 0, 0);
             c.RSSetScissorRects(Some(&[*r])); c.Draw(3, 0);
