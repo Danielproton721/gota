@@ -38,8 +38,12 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/tema-liquid.webp" alt="Widgets no tema Liquid Glass sobre listras"><br><sub><b>Liquid Glass</b>: transparente, com refração de verdade e prisma nas quinas</sub></td>
-    <td width="50%"><img src="docs/tema-vista.webp" alt="Widgets no tema Windows Vista sobre um campo verde"><br><sub><b>Windows Vista</b>: o Aero de 2007, com desfoque, reflexo e aurora</sub></td>
+    <td width="50%"><img src="docs/tema-liquid.webp" alt="Widgets e painel no tema Liquid Glass, sobre listras"><br><sub><b>Liquid Glass</b>: transparente, com refração de verdade e prisma nas quinas</sub></td>
+    <td width="50%"><img src="docs/tema-vista.webp" alt="Widgets e painel no tema Windows Vista, sobre um campo verde"><br><sub><b>Windows Vista</b>: o Aero de 2007, com desfoque, reflexo e aurora</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/tema-98.webp" alt="Widgets e painel no tema Windows 98, com relógio de ponteiros"><br><sub><b>Windows 98</b>: janelas cinza, botões em relevo e calendário que folheia</sub></td>
+    <td><img src="docs/tema-98-tijolo.webp" alt="Widgets e painel no tema Windows 98 com o título cor de tijolo e o relógio digital"><br><sub>O mesmo tema com outra cor de título: são seis, aqui com o relógio digital</sub></td>
   </tr>
 </table>
 
@@ -85,7 +89,7 @@ Uso do processador, da placa de vídeo e da memória, temperaturas e os discos q
 - **Vidro de verdade.** A refração segue a lei de Snell e funciona sobre qualquer papel de parede, inclusive os animados do Wallpaper Engine.
 - **Widgets que se fundem.** Chegue um perto do outro e eles se juntam como gotas. Ao soltar, cada um encaixa no alinhamento do vizinho.
 - **Música do que já está tocando.** Mostra e controla qualquer player que use os controles de mídia do Windows, como Spotify e navegador.
-- **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra, bolhas e tamanho. Cada tema guarda os próprios ajustes.
+- **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra, bolhas e tamanho. Cada tema guarda os próprios ajustes, e o painel, o menu e os avisos mudam de cara junto.
 - **Leve.** Menos de 1% do processador e cerca de 50 MB de memória, medidos num Ryzen 5 2400G com RTX 3050. Se uma janela cobre os widgets, ele para de desenhar.
 - **Um arquivo só.** O instalador tem 1 MB, não pede administrador e sai por Configurações > Aplicativos.
 - **Atualiza sozinho, se você quiser.** O app avisa quando sai versão nova, mostra o que mudou e deixa atualizar ou pular.
@@ -151,4 +155,4 @@ O código é aberto para a comunidade, com um limite: nada de uso comercial. Val
 
 Este resumo só ajuda a entender; o que vale é o texto da licença. Para uso comercial, abra uma issue e peça autorização.
 
-<sub>© 2026 Danielproton721. Projeto independente, sem vínculo com a Apple nem com a Microsoft. Liquid Glass é da Apple; Windows e Windows Vista são da Microsoft.</sub>
+<sub>© 2026 Danielproton721. Projeto independente, sem vínculo com a Apple nem com a Microsoft. Liquid Glass é da Apple; Windows, Windows Vista e Windows 98 são da Microsoft.</sub>

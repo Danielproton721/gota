@@ -6,9 +6,10 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
 
 - **Arrastar**: move o widget. Perto de outro, os dois se fundem; ao soltar, ele encaixa no alinhamento do vizinho.
 - **Clicar**: solta bolhas. No widget de música, os botões controlam o player.
+- **No tema Windows 98**: o × do título esconde o widget e o ? abre o painel. No calendário, as setas trocam o mês e o ano, e o dia grande volta para hoje.
 - **Botão direito** no widget, ou o ícone da gota na bandeja: menu rápido, com esconder um ou todos os widgets, atualizações e novidades.
 - **Personalizar**: clique no ícone da bandeja, ou abra o Gota de novo. Tem quatro abas:
-  - *Vidro*: cantos, desfoque, opacidade, refração, prisma, luz nas bordas, sombra e bolhas.
+  - *Vidro*: cantos, desfoque, opacidade, refração, prisma, luz nas bordas, sombra e bolhas. No Windows 98 a aba vira *Janela*: cor do título, opacidade e sombra.
   - *Estilos*: relógio (vidro, placa, ponteiros), 12 ou 24 horas, traço, data, e player (completo, compacto, capa grande).
   - *Widgets*: quais aparecem na tela, tamanho e iniciar com o Windows.
   - *Desempenho*: processador, placa de vídeo, memória, temperaturas e quais discos aparecem (até seis).
@@ -54,7 +55,9 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 
 | Arquivo | Papel |
 |---|---|
-| `src/vidro.hlsl` | os dois temas: refração, prisma, bolhas, Aero |
+| `src/vidro.hlsl` | o material dos três temas: refração, prisma, bolhas, Aero e a janela cinza |
+| `src/retro.rs` | o tema Windows 98: janelas, botões, relógios, calendário e player |
+| `src/pele.rs` | a cara do painel e dos avisos em cada tema |
 | `src/fundo.rs` | captura ao vivo do papel de parede (funciona com Wallpaper Engine) |
 | `src/gpu.rs` | Direct3D e DirectComposition |
 | `src/fisica.rs` | molas e bolhas |
@@ -73,7 +76,7 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 
 ## Conferência
 
-- `gota.exe --foto saida.bmp [--tema liquid|vista] [--espera 2] [--x 1920]` grava uma foto do wallpaper com os widgets.
+- `gota.exe --foto saida.bmp [--tema liquid|vista|98] [--espera 2] [--x 1920]` grava uma foto do wallpaper com os widgets.
 - `--ajuste "liquid.cantos=80;bolhas=2"` muda opções só naquela execução; `--demo` usa dados de exemplo; `--fundo arq.raw` troca o papel de parede.
 - `--ensaio "painel|toque:x0,y0,x1,y1"` clica no painel fora da tela; `--fotos-painel` e `--fotos-instalador <pasta>` gravam as telas.
 - `gota.exe --sensores` escreve no terminal o que o PC entrega: uso, temperaturas e discos.

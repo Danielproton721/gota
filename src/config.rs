@@ -2,8 +2,15 @@
 use crate::widgets::N;
 use std::path::PathBuf;
 
-/// Uma opção numérica: nome no arquivo, valor máximo e padrão (Liquid Glass, Windows Vista).
-type Opcao = (&'static str, u8, [u8; 2]);
+/// Uma opção numérica: nome no arquivo, valor máximo e padrão em cada tema.
+type Opcao = (&'static str, u8, [u8; NT]);
+
+pub const LIQUID: u8 = 0;
+pub const VISTA: u8 = 1;
+pub const W98: u8 = 2;
+pub const NT: usize = 3;
+pub const TEMAS: [&str; NT] = ["liquid", "vista", "98"];
+pub const NOMES_TEMA: [&str; NT] = ["Liquid Glass", "Windows Vista", "Windows 98"];
 
 // aparência, por tema
 pub const CANTOS: usize = 0;    // 0 = quadrado, 100 = bem redondo
@@ -15,11 +22,12 @@ pub const LUZ: usize = 5;
 pub const SOMBRA: usize = 6;
 pub const ROSTO: usize = 7;     // do relógio: 0 = dígitos de vidro, 1 = placa, 2 = ponteiros
 pub const PLAYER: usize = 8;    // 0 = completo, 1 = compacto, 2 = capa grande
-pub const NE: usize = 9;
-const ESTILO: [Opcao; NE] = [("cantos", 100, [40, 11]), ("desfoque", 100, [42, 100]), ("opacidade", 100, [0, 0]), ("refracao", 100, [100, 0]), ("prisma", 100, [100, 0]),
-    ("luz", 1, [1, 1]), ("sombra", 1, [1, 1]), ("relogio", 2, [0, 2]), ("player", 2, [0, 0])];
+pub const COR: usize = 9;       // do título, no Windows 98 (retro::CORES)
+pub const NE: usize = 10;
+const ESTILO: [Opcao; NE] = [("cantos", 100, [40, 11, 0]), ("desfoque", 100, [42, 100, 60]), ("opacidade", 100, [0, 0, 100]), ("refracao", 100, [100, 0, 0]), ("prisma", 100, [100, 0, 0]),
+    ("luz", 1, [1, 1, 1]), ("sombra", 1, [1, 1, 0]), ("relogio", 2, [0, 2, 2]), ("player", 2, [0, 0, 0]), ("cor", 5, [0, 0, 0])];
 
-// valem para os dois temas
+// valem para todos os temas
 pub const BOLHAS: usize = 0;    // 0 = sempre, 1 = só ao tocar, 2 = nunca
 pub const TAMANHO: usize = 1;
 pub const DOZE: usize = 2;      // relógio de 12 horas
@@ -33,38 +41,43 @@ pub const VIDEO: usize = 8;
 pub const MEMO: usize = 9;
 pub const GRAUS: usize = 10;    // temperaturas
 pub const NG: usize = 11;
-const GERAL: [Opcao; NG] = [("bolhas", 2, [0; 2]), ("tamanho", 2, [1; 2]), ("doze_horas", 1, [0; 2]), ("traco", 2, [2; 2]), ("data", 1, [1; 2]), ("escondido", 1, [0; 2]), ("avisos", 1, [1; 2]),
-    ("processador", 1, [1; 2]), ("placa_de_video", 1, [1; 2]), ("memoria", 1, [1; 2]), ("temperaturas", 1, [1; 2])];
-
-const TEMAS: [&str; 2] = ["liquid", "vista"];
+const GERAL: [Opcao; NG] = [("bolhas", 2, [0; NT]), ("tamanho", 2, [1; NT]), ("doze_horas", 1, [0; NT]), ("traco", 2, [2; NT]), ("data", 1, [1; NT]), ("escondido", 1, [0; NT]), ("avisos", 1, [1; NT]),
+    ("processador", 1, [1; NT]), ("placa_de_video", 1, [1; NT]), ("memoria", 1, [1; NT]), ("temperaturas", 1, [1; NT])];
 
 #[derive(Clone, PartialEq)]
-pub struct Config { pub vista: bool, pub est: [[u8; NE]; 2], pub ger: [u8; NG], pub pos: [Option<(f32, f32)>; N], pub ligado: [bool; N],
+pub struct Config { pub tema: u8, pub est: [[u8; NE]; NT], pub ger: [u8; NG], pub pos: [Option<(f32, f32)>; N], pub ligado: [bool; N],
     /// Versão que o usuário escolheu pular.
     pub pula: String,
     /// Discos no widget de desempenho, um bit por letra (A = 1).
     pub discos: u32 }
 
+/// O tema pelo nome usado no arquivo e na linha de comando.
+pub fn tema_de(n: &str) -> u8 { TEMAS.iter().position(|t| *t == n).unwrap_or(0) as u8 }
 fn arquivo() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_name("gota.cfg") }
 
 impl Config {
     pub fn padrao() -> Self {
-        Self { vista: false, est: [0, 1].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], ligado: [true; N], pula: String::new(), discos: 1 << (crate::sensores::principal() - b'A') }
+        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], ligado: [true; N], pula: String::new(), discos: 1 << (crate::sensores::principal() - b'A') }
     }
     /// Ajuste de aparência do tema em uso.
-    pub fn e(&self, i: usize) -> u8 { self.est[self.vista as usize][i] }
+    pub fn e(&self, i: usize) -> u8 { self.est[self.tema as usize][i] }
     /// O mesmo, de 0 a 1.
     pub fn f(&self, i: usize) -> f32 { self.e(i) as f32 / ESTILO[i].1 as f32 }
+    pub fn vista(&self) -> bool { self.tema == VISTA }
+    pub fn w98(&self) -> bool { self.tema == W98 }
+    /// Relógio feito de dígitos de vidro, ou num disco? No Windows 98 todo relógio é uma janela.
+    pub fn digitos(&self) -> bool { self.e(ROSTO) == 0 && !self.w98() }
+    pub fn disco(&self) -> bool { self.e(ROSTO) == 2 && !self.w98() }
     pub fn aparece(&self, i: usize) -> bool { self.ligado[i] && self.ger[ESCONDIDO] == 0 }
     /// Aparência do tema atual de volta ao original; posições e widgets ligados ficam.
-    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.vista as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [TAMANHO, ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS] { self.ger[i] = g[i]; } }
+    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.tema as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [TAMANHO, ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS] { self.ger[i] = g[i]; } }
 
     pub fn le() -> Self { let mut c = Self::padrao(); c.aplica(&std::fs::read_to_string(arquivo()).unwrap_or_default()); c }
     pub fn aplica(&mut self, texto: &str) {
         for l in texto.lines() {
             let Some((k, v)) = l.split_once('=') else { continue }; let (k, v) = (k.trim(), v.trim());
             let num = |o: &Opcao, d: &mut u8| if let Some(x) = v.parse::<u8>().ok().filter(|x| *x <= o.1) { *d = x; };
-            if k == "tema" { self.vista = v == TEMAS[1]; }
+            if k == "tema" { self.tema = tema_de(v); }
             else if k == "pula" { self.pula = v.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(20).collect(); }
             else if k == "discos" { self.discos = v.bytes().filter(u8::is_ascii_alphabetic).fold(0, |m, l| m | 1 << (l.to_ascii_uppercase() - b'A')); }
             else if let Some(i) = GERAL.iter().position(|o| o.0 == k) { num(&GERAL[i], &mut self.ger[i]); }
@@ -78,11 +91,11 @@ impl Config {
         }
     }
     pub fn texto(&self) -> String {
-        let mut s = format!("tema={}\n", TEMAS[self.vista as usize]);
+        let mut s = format!("tema={}\n", TEMAS[self.tema as usize]);
         for (o, v) in GERAL.iter().zip(&self.ger) { s += &format!("{}={v}\n", o.0); }
         s += &format!("discos={}\n", (0..26u8).filter(|i| self.discos >> i & 1 == 1).map(|i| (b'A' + i) as char).collect::<String>());
         if !self.pula.is_empty() { s += &format!("pula={}\n", self.pula); }
-        for t in 0..2 { for (o, v) in ESTILO.iter().zip(&self.est[t]) { s += &format!("{}.{}={v}\n", TEMAS[t], o.0); } }
+        for t in 0..NT { for (o, v) in ESTILO.iter().zip(&self.est[t]) { s += &format!("{}.{}={v}\n", TEMAS[t], o.0); } }
         for i in 0..N { if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } }
         s
     }

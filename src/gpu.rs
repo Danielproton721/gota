@@ -8,7 +8,7 @@ pub const MAX_B: usize = 48;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct Cena { pub tela: [f32; 4], pub geral: [f32; 4], pub luz: [f32; 4], pub extra: [f32; 4], pub forma: [f32; 4], pub w: [[f32; 4]; MAX_W * 4], pub b: [[f32; 4]; MAX_B] }
+pub struct Cena { pub tela: [f32; 4], pub geral: [f32; 4], pub luz: [f32; 4], pub extra: [f32; 4], pub forma: [f32; 4], pub retro: [f32; 4], pub w: [[f32; 4]; MAX_W * 4], pub b: [[f32; 4]; MAX_B] }
 
 struct Alvo { srv: ID3D11ShaderResourceView, rtv: ID3D11RenderTargetView, w: u32, h: u32 }
 

@@ -1,4 +1,5 @@
 //! Instalador e desinstalador, no próprio executável do Gota. Instala só para o usuário atual, sem pedir administrador.
+use crate::config::{tema_de, LIQUID, NOMES_TEMA, NT, TEMAS, VISTA, W98};
 use crate::fisica::{Bolhas, Mola};
 use crate::pincel::{ret, rgb, Lado::*, Peso::*, Pincel};
 use crate::ui::*;
@@ -46,7 +47,7 @@ fn atalho(em: &Path, exe: &Path) -> Res<()> { unsafe {
     f().map_err(txt("Não deu para criar o atalho"))
 } }
 
-pub struct Escolhas { pub vista: bool, pub auto: bool, pub mesa: bool }
+pub struct Escolhas { pub tema: u8, pub auto: bool, pub mesa: bool }
 
 /// O Gota em execução é o instalado (e não uma cópia solta)?
 pub fn instalado() -> bool { let real = |p: PathBuf| std::fs::canonicalize(p).ok(); Locais::acha().ok().and_then(|l| real(l.exe())).is_some_and(|e| std::env::current_exe().ok().and_then(real) == Some(e)) }
@@ -56,11 +57,13 @@ unsafe fn anterior(l: &Locais) -> Option<String> {
     RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(format!("{}\\Uninstall\\Gota", l.reg)), w!("DisplayVersion"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut n)).ok().ok()?;
     let v = String::from_utf16_lossy(&b[..(n as usize / 2).saturating_sub(1)]); (v != env!("CARGO_PKG_VERSION")).then(|| format!("--atualizado={v}"))
 }
+/// O tema em uso na versão já instalada.
+fn tema_atual(l: &Locais) -> u8 { std::fs::read_to_string(l.destino.join("gota.cfg")).ok().and_then(|c| c.lines().find_map(|x| x.strip_prefix("tema=").map(|t| tema_de(t.trim())))).unwrap_or(LIQUID) }
 /// Troca a versão instalada por esta, mantendo tema, atalhos e início com o Windows. Se falhar, reabre a antiga.
 pub fn atualiza() -> Res<()> { unsafe {
-    let l = Locais::acha()?; let antes = anterior(&l); let vista = std::fs::read_to_string(l.destino.join("gota.cfg")).is_ok_and(|c| c.lines().any(|x| x == "tema=vista"));
+    let l = Locais::acha()?; let antes = anterior(&l); let tema = tema_atual(&l);
     let auto = RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(format!("{}\\Run", l.reg)), w!("Gota"), RRF_RT_REG_SZ, None, None, None).is_ok();
-    let r = instala(&Escolhas { vista, auto, mesa: l.mesa.join("Gota.lnk").exists() }); let teste = std::env::var_os("GOTA_TESTE").is_some();
+    let r = instala(&Escolhas { tema, auto, mesa: l.mesa.join("Gota.lnk").exists() }); let teste = std::env::var_os("GOTA_TESTE").is_some();
     if r.is_err() || teste { let _ = std::process::Command::new(l.exe()).arg("--reinicio").args(antes.filter(|_| r.is_ok())).current_dir(&l.destino).spawn(); }
     r
 } }
@@ -77,7 +80,7 @@ pub fn instala(o: &Escolhas) -> Res<()> { unsafe {
         r.map_err(|e| { let _ = std::fs::remove_file(&novo); txt("Não deu para trocar o Gota")(e) })?; }
     // reinstalar mantém posições e ajustes; só o tema escolhido agora muda
     let cfg = l.destino.join("gota.cfg"); let antigo = std::fs::read_to_string(&cfg).unwrap_or_default();
-    let novo: String = std::iter::once(format!("tema={}", if o.vista { "vista" } else { "liquid" })).chain(antigo.lines().filter(|x| !x.starts_with("tema=")).map(str::to_string)).collect::<Vec<_>>().join("\n") + "\n";
+    let novo: String = std::iter::once(format!("tema={}", TEMAS[o.tema as usize])).chain(antigo.lines().filter(|x| !x.starts_with("tema=")).map(str::to_string)).collect::<Vec<_>>().join("\n") + "\n";
     std::fs::write(&cfg, novo).map_err(txt("Não deu para gravar os ajustes"))?;
     atalho(&l.menu.join("Gota.lnk"), &exe)?;
     let mesa = l.mesa.join("Gota.lnk"); if o.mesa { atalho(&mesa, &exe)?; } else { let _ = std::fs::remove_file(&mesa); }
@@ -109,11 +112,14 @@ pub const L: f32 = 440.0;
 const A: f32 = 548.0;
 const RAIO: f32 = 34.0;
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Alvo { Fechar, Liquid, Vista, Auto, Mesa, Botao, Segundo }
+enum Alvo { Fechar, Tema(u8), Auto, Mesa, Botao, Segundo }
 #[derive(Clone, PartialEq)]
 enum Fase { Inicio, Fazendo, Pronto, Erro(String) }
 
-struct Janela { remover: bool, fase: Fase, vista: Mola, auto: Mola, mesa: Mola, prog: Mola, aperto: Mola, apertado: Option<Alvo>, sobre: Option<Alvo>, bolhas: Bolhas, fundo: Pincel, e: f32, ult: Instant }
+struct Janela { remover: bool, fase: Fase, tema: u8, sel: [Mola; NT], auto: Mola, mesa: Mola, prog: Mola, aperto: Mola, apertado: Option<Alvo>, sobre: Option<Alvo>, bolhas: Bolhas, fundo: Pincel, e: f32, ult: Instant }
+
+/// Cartões de tema: x do primeiro, largura e distância entre eles.
+const CARTOES: (f32, f32, f32) = (32.0, 118.0, 129.0);
 
 /// Placa preta: listras no topo que somem para baixo, entortadas por uma gota. Cor, só a do prisma.
 pub fn placa(e: f32, alt: f32) -> Pincel {
@@ -146,9 +152,10 @@ pub fn placa(e: f32, alt: f32) -> Pincel {
 impl Janela {
     fn nova(remover: bool, e: f32) -> Self {
         let m = |x| Mola::nova(x, 0.32, 0.86);
-        Self { remover, fase: Fase::Inicio, vista: m(0.0), auto: m(1.0), mesa: m(0.0), prog: Mola::nova(0.0, 0.9, 1.0), aperto: Mola::nova(0.0, 0.22, 1.0), apertado: None, sobre: None,
+        Self { remover, fase: Fase::Inicio, tema: LIQUID, sel: [m(1.0), m(0.0), m(0.0)], auto: m(1.0), mesa: m(0.0), prog: Mola::nova(0.0, 0.9, 1.0), aperto: Mola::nova(0.0, 0.22, 1.0), apertado: None, sobre: None,
             bolhas: Bolhas::nova(77), fundo: placa(e, A), e, ult: Instant::now() }
     }
+    fn escolhe(&mut self, t: u8) { self.tema = t; for (i, m) in self.sel.iter_mut().enumerate() { m.alvo = (i as u8 == t) as u8 as f32; } }
     fn alvo(&self, x: f32, y: f32) -> Option<Alvo> {
         let em = |x0: f32, y0: f32, w: f32, h: f32| x >= x0 && x <= x0 + w && y >= y0 && y <= y0 + h;
         if em(L - 58.0, 14.0, 44.0, 44.0) { return Some(Alvo::Fechar); }
@@ -156,14 +163,14 @@ impl Janela {
         if em(32.0, 466.0, L - 64.0, 50.0) { return Some(Alvo::Botao); }
         if self.segundo().is_some() && em(32.0, 408.0, L - 64.0, 48.0) { return Some(Alvo::Segundo); }
         if self.remover || !matches!(self.fase, Fase::Inicio | Fase::Erro(_)) { return None; }
-        if em(32.0, 252.0, 182.0, 100.0) { return Some(Alvo::Liquid); } if em(226.0, 252.0, 182.0, 100.0) { return Some(Alvo::Vista); }
+        for i in 0..NT as u8 { if em(CARTOES.0 + CARTOES.2 * i as f32, 252.0, CARTOES.1, 100.0) { return Some(Alvo::Tema(i)); } }
         if em(32.0, 366.0, L - 64.0, 42.0) { return Some(Alvo::Auto); } if em(32.0, 410.0, L - 64.0, 42.0) { return Some(Alvo::Mesa); }
         None
     }
     fn segundo(&self) -> Option<&'static str> { match (&self.fase, self.remover) { (Fase::Inicio, true) => Some("Manter instalado"), (Fase::Pronto, false) => Some("Personalizar agora"), _ => None } }
     fn passo(&mut self) {
         let dt = self.ult.elapsed().as_secs_f32().min(0.05); self.ult = Instant::now();
-        for m in [&mut self.vista, &mut self.auto, &mut self.mesa, &mut self.prog, &mut self.aperto] { m.passo(dt); }
+        for m in [&mut self.auto, &mut self.mesa, &mut self.prog, &mut self.aperto].into_iter().chain(&mut self.sel) { m.passo(dt); }
         let e = self.e; self.bolhas.ambiente(dt, &[(L / 2.0 * e, (A - 60.0) * e, L / 2.0 * e, 30.0 * e)], e); self.bolhas.passo(dt, e);
     }
     fn desenha(&self) -> Pincel {
@@ -181,7 +188,7 @@ impl Janela {
             (Fase::Erro(m), _) => ("Não deu certo".into(), m.clone()),
         };
         p.texto(&tit, L / 2.0, 208.0, 32.0, Forte, Meio, BRANCO, L - 40.0); p.texto(&sub, L / 2.0, 233.0, 15.0, Normal, Meio, SUAVE, L - 48.0);
-        if !self.remover && matches!(self.fase, Fase::Inicio | Fase::Erro(_)) { self.tema(&mut p, 32.0, false); self.tema(&mut p, 226.0, true); self.chave(&mut p, 387.0, "Iniciar com o Windows", self.auto.x); self.chave(&mut p, 431.0, "Atalho na área de trabalho", self.mesa.x); }
+        if !self.remover && matches!(self.fase, Fase::Inicio | Fase::Erro(_)) { for i in 0..NT { self.cartao(&mut p, i); } self.chave(&mut p, 387.0, "Iniciar com o Windows", self.auto.x); self.chave(&mut p, 431.0, "Atalho na área de trabalho", self.mesa.x); }
         if !self.remover && self.fase == Fase::Pronto {
             for (i, t) in ["Arraste os widgets para onde quiser", "Clique neles para soltar bolhas", "Botão direito abre a personalização"].iter().enumerate() {
                 let y = 290.0 + i as f32 * 38.0; p.circulo(66.0, y - 5.0, 12.0, rgb(0xffffff, 0.16)); p.texto(&(i + 1).to_string(), 66.0, y, 13.0, Semi, Meio, BRANCO, 0.0); p.texto(t, 92.0, y, 15.0, Normal, Esq, BRANCO, 320.0);
@@ -202,11 +209,13 @@ impl Janela {
         for (o, f) in p.px.chunks_mut(4).zip(self.fundo.px.chunks(4)) { let a = f[3] as u32; if a < 255 { for v in o.iter_mut() { *v = (*v as u32 * a / 255) as u8; } o[3] = a as u8; } }
         p
     }
-    fn tema(&self, p: &mut Pincel, x: f32, vista: bool) {
-        let sel = if vista { self.vista.x } else { 1.0 - self.vista.x }.clamp(0.0, 1.0); let (w, h) = (182.0, 100.0); let (cx, cy) = (x + w / 2.0, 252.0 + h / 2.0);
+    fn cartao(&self, p: &mut Pincel, i: usize) {
+        let x = CARTOES.0 + CARTOES.2 * i as f32; let sel = self.sel[i].x.clamp(0.0, 1.0); let (w, h) = (CARTOES.1, 100.0); let (cx, cy) = (x + w / 2.0, 252.0 + h / 2.0);
         p.barra(x - 3.0, 249.0, w + 6.0, h + 6.0, 21.0, rgb(0xffffff, 0.95 * sel));
-        let (gw, gh) = (112.0, 44.0); let dy = 286.0 - cy;
-        if vista {      // céu, colina e uma placa Aero
+        let (gw, gh) = (84.0, 42.0); let dy = 286.0 - cy;
+        if i == W98 as usize {      // área de trabalho verde-água e uma janela
+            let c = c3(0x008080); p.forma_cor(cx, cy, w / 2.0, h / 2.0, |a, b| (ret(a, b, w / 2.0, h / 2.0, 18.0), [c[0], c[1], c[2], 1.0])); crate::retro::exemplo(p, cx - 42.0, 262.0, 84.0, 52.0, "10:09");
+        } else if i == VISTA as usize {      // céu, colina e uma placa Aero
             let ceu = |a: f32, b: f32| { let c = mix(c3(0x3f86c6), c3(0xcfe6f2), (b / h + 0.55).clamp(0.0, 1.0)); let m = b - 16.0 + 14.0 * (a * 0.022 + 0.6).sin(); if m > 0.0 { mix(c3(0x7fae3e), c3(0x33621d), (m / 46.0).min(1.0)) } else { c } };
             p.forma_cor(cx, cy, w / 2.0, h / 2.0, |a, b| { let c = ceu(a, b); (ret(a, b, w / 2.0, h / 2.0, 18.0), [c[0], c[1], c[2], 1.0]) });
             p.forma_cor(cx, 286.0, gw / 2.0, gh / 2.0, |a, b| { let d = ret(a, b, gw / 2.0, gh / 2.0, 4.0); let v = b / gh + 0.5; let corte = v < 0.46 - 0.10 * (a / gw * 2.0).powi(2);
@@ -221,7 +230,7 @@ impl Janela {
         }
         // rótulo sobre uma faixa escura, para ler em cima de qualquer prévia
         p.forma_cor(cx, 338.0, w / 2.0, 14.0, |a, b| (ret(a, b + 338.0 - cy, w / 2.0, h / 2.0, 18.0).max(-b - 14.0), [0.04, 0.04, 0.045, 0.86]));
-        p.texto(if vista { "Windows Vista" } else { "Liquid Glass" }, cx, 343.0, 13.5, Semi, Meio, BRANCO, 0.0);
+        p.texto(NOMES_TEMA[i], cx, 343.0, 13.5, Semi, Meio, BRANCO, 0.0);
     }
     fn chave(&self, p: &mut Pincel, y: f32, t: &str, v: f32) { p.texto(t, 34.0, y + 5.0, 16.0, Normal, Esq, BRANCO, 300.0); chave(p, L - 82.0, y, v); }
 }
@@ -232,7 +241,7 @@ static FIM: std::sync::Mutex<Option<Res<()>>> = std::sync::Mutex::new(None);
 
 unsafe fn comeca(h: HWND, j: &mut Janela) {
     j.fase = Fase::Fazendo; j.prog.fixa(0.0); j.prog.alvo = 0.92;
-    let (o, rem, hw) = (Escolhas { vista: j.vista.alvo > 0.5, auto: j.auto.alvo > 0.5, mesa: j.mesa.alvo > 0.5 }, j.remover, h.0 as isize);
+    let (o, rem, hw) = (Escolhas { tema: j.tema, auto: j.auto.alvo > 0.5, mesa: j.mesa.alvo > 0.5 }, j.remover, h.0 as isize);
     std::thread::spawn(move || { let t = Instant::now(); let r = if rem { desinstala() } else { instala(&o) };
         std::thread::sleep(std::time::Duration::from_millis(900).saturating_sub(t.elapsed()));      // a barra precisa ser vista para ser entendida
         *FIM.lock().unwrap() = Some(r); let _ = PostMessageW(Some(HWND(hw as _)), WM_FIM, WPARAM(0), LPARAM(0)); });
@@ -243,7 +252,7 @@ unsafe fn aciona(h: HWND, j: &mut Janela, a: Alvo) {
         // abrir o Gota de novo faz o que já está rodando mostrar o painel
         Alvo::Segundo if !j.remover => { if let Ok(l) = Locais::acha() { let _ = std::process::Command::new(l.exe()).spawn(); } PostQuitMessage(0); }
         Alvo::Fechar | Alvo::Segundo => { if j.fase != Fase::Fazendo { PostQuitMessage(0); } }
-        Alvo::Liquid => j.vista.alvo = 0.0, Alvo::Vista => j.vista.alvo = 1.0, Alvo::Auto => vira(&mut j.auto), Alvo::Mesa => vira(&mut j.mesa),
+        Alvo::Tema(t) => j.escolhe(t), Alvo::Auto => vira(&mut j.auto), Alvo::Mesa => vira(&mut j.mesa),
         Alvo::Botao => match j.fase { Fase::Inicio | Fase::Erro(_) => comeca(h, j), Fase::Pronto => PostQuitMessage(0), _ => {} },
     }
 }
@@ -268,7 +277,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
 
 pub fn janela(remover: bool) -> windows::core::Result<()> { unsafe {
     let e = GetDpiForSystem() as f32 / 96.0; J = Box::leak(Box::new(Janela::nova(remover, e)));
-    if let (Some(j), Ok(l)) = (J.as_mut(), Locais::acha()) { if std::fs::read_to_string(l.destino.join("gota.cfg")).is_ok_and(|c| c.contains("tema=vista")) { j.vista.fixa(1.0); } }
+    if let (Some(j), Ok(l)) = (J.as_mut(), Locais::acha()) { j.escolhe(tema_atual(&l)); for m in &mut j.sel { m.fixa(m.alvo); } }
     let inst: HINSTANCE = GetModuleHandleW(None)?.into(); let ic = LoadIconW(Some(inst), PCWSTR(1 as _)).unwrap_or_default();
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, hIcon: ic, lpszClassName: w!("GotaInstalador"), ..Default::default() });
     let (w, h) = ((L * e) as i32, (A * e) as i32); let mut a = RECT::default(); let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut a as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
@@ -281,8 +290,8 @@ pub fn janela(remover: bool) -> windows::core::Result<()> { unsafe {
 
 /// Grava cada tela do instalador em BMP, sem abrir janela.
 pub fn fotos(pasta: &str) {
-    for (n, rem, fase, vista, prog) in [("inicio", false, Fase::Inicio, 0.0, 0.0), ("vista", false, Fase::Inicio, 1.0, 0.0), ("fazendo", false, Fase::Fazendo, 0.0, 0.6), ("pronto", false, Fase::Pronto, 0.0, 0.0), ("remover", true, Fase::Inicio, 0.0, 0.0), ("erro", false, Fase::Erro("Não deu para copiar o Gota: acesso negado".into()), 0.0, 0.0)] {
-        let mut j = Janela::nova(rem, 1.0); j.fase = fase; j.vista.fixa(vista); j.prog.fixa(prog);
+    for (n, rem, fase, tema, prog) in [("inicio", false, Fase::Inicio, 0, 0.0), ("vista", false, Fase::Inicio, 1, 0.0), ("98", false, Fase::Inicio, 2, 0.0), ("fazendo", false, Fase::Fazendo, 0, 0.6), ("pronto", false, Fase::Pronto, 0, 0.0), ("remover", true, Fase::Inicio, 0, 0.0), ("erro", false, Fase::Erro("Não deu para copiar o Gota: acesso negado".into()), 0, 0.0)] {
+        let mut j = Janela::nova(rem, 1.0); j.fase = fase; j.escolhe(tema); j.prog.fixa(prog);
         for _ in 0..260 { j.ult = Instant::now() - std::time::Duration::from_millis(30); j.passo(); }
         let o = bmp(&j.desenha());
         let _ = std::fs::write(format!("{pasta}/inst_{n}.bmp"), o);

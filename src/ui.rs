@@ -62,16 +62,16 @@ pub fn seletor(p: &mut Pincel, x: f32, y: f32, w: f32, h: f32, nomes: &[&str], p
 
 pub struct Forma<'a> { pub hx: f32, pub hy: f32, pub bisel: f32, pub claro: f32, pub d: &'a (dyn Fn(f32, f32) -> f32 + Sync) }
 
-/// O papel de parede das prévias: listras no Liquid Glass, céu e colina no Vista. `borra` vai de 0 a 1.
-pub fn cenario(vista: bool, a: f32, b: f32, h: f32, borra: f32) -> [f32; 3] {
-    if vista {
+/// O papel de parede das prévias: listras no Liquid Glass, céu e colina no Vista, verde-água no Windows 98. `borra` vai de 0 a 1.
+pub fn cenario(tema: u8, a: f32, b: f32, h: f32, borra: f32) -> [f32; 3] {
+    if tema == config::W98 { c3(0x008080) } else if tema == config::VISTA {
         let c = mix(c3(0x3f86c6), c3(0xcfe6f2), (b / h + 0.55).clamp(0.0, 1.0)); let m = b - h * 0.14 + h * 0.13 * (a * 0.020 + 0.6).sin();
         mix(c, mix(c3(0x7fae3e), c3(0x33621d), (m / (h * 0.45)).clamp(0.0, 1.0)), suave(-0.6 - 20.0 * borra, 0.6 + 20.0 * borra, m))
     } else { [0.055 + 0.90 * listra(a, b, 30.0, 0.5 + 15.0 * borra); 3] }
 }
 /// A mesma óptica do shader, feita na CPU para uma prévia pequena.
 pub fn vidro(p: &mut Pincel, cx: f32, cy: f32, desl: (f32, f32), alt: f32, f: &Forma, c: &Config) {
-    let (desf, opaco, forca, prisma, luz) = (c.f(config::DESFOQUE), c.f(config::OPACO), c.f(config::REFRACAO), c.f(config::PRISMA), c.f(config::LUZ)); let v = c.vista; let (hx, hy) = (f.hx, f.hy);
+    let (desf, opaco, forca, prisma, luz) = (c.f(config::DESFOQUE), c.f(config::OPACO), c.f(config::REFRACAO), c.f(config::PRISMA), c.f(config::LUZ)); let v = c.vista(); let (hx, hy) = (f.hx, f.hy);
     if c.e(config::SOMBRA) == 1 { p.forma_cor(cx, cy + 5.0, hx + 16.0, hy + 16.0, |a, b| { let d = (f.d)(a, b - 0.0).max(0.0); (-9.0, [0.0, 0.0, 0.0, 0.42 * (-d / 6.0).exp()]) }); }
     p.forma_cor(cx, cy, hx, hy, |a, b| {
         let d = (f.d)(a, b); if d > 1.0 { return (d, [0.0; 4]); }
@@ -79,7 +79,7 @@ pub fn vidro(p: &mut Pincel, cx: f32, cy: f32, desl: (f32, f32), alt: f32, f: &F
         let t = (-d).max(0.0); let x = (t / f.bisel).min(1.0); let k = 1.0 - x; let h = (1.0 - k.powi(4)).max(1e-4).powf(0.25); let inc = k.powi(3) / h.powi(3).max(0.05); let sn = inc / (1.0 + inc * inc).sqrt();
         let prof = f.bisel * (0.70 + 0.85 * h) * forca; let canto = 2.0 * (gx * gy).abs(); let disp = (0.20 + 0.46 * canto) * prisma; let l = -(gx * 0.55 + gy * 0.83); let (l1, l2) = (l.max(0.0).powf(2.2), (-l).max(0.0).powf(2.6));
         let fx = (t - 0.8) / (f.bisel * 0.36); let mut cor: [f32; 3] = std::array::from_fn(|i| {
-            let n = 1.38 + disp * [-0.24, 0.10, 0.45][i]; let z = (sn.asin() - (sn / n).asin()).tan() * prof; cenario(v, a - gx * z + desl.0, b - gy * z + desl.1, alt, desf * (0.35 + 0.65 * x))[i] });
+            let n = 1.38 + disp * [-0.24, 0.10, 0.45][i]; let z = (sn.asin() - (sn / n).asin()).tan() * prof; cenario(c.tema, a - gx * z + desl.0, b - gy * z + desl.1, alt, desf * (0.35 + 0.65 * x))[i] });
         if v {
             let lum = cor[0] * 0.3 + cor[1] * 0.59 + cor[2] * 0.11; for z in &mut cor { *z = lum + (*z - lum) * 1.35; }
             cor = mix(mix(cor, [0.05, 0.15, 0.23], 0.46), [0.045, 0.12, 0.17], opaco); cor = mix(cor, [1.0; 3], f.claro * 0.42);

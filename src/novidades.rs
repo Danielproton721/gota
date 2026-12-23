@@ -3,7 +3,8 @@
 //! baixado só roda se o tamanho e o SHA-256 baterem com os do aviso.
 use crate::fisica::Mola;
 use crate::instalador::{self, placa, L};
-use crate::pincel::{mascara, rgb, Lado::*, Peso::*, Pincel};
+use crate::pele::Pele;
+use crate::pincel::{mascara, Lado::*, Peso::*, Pincel};
 use crate::ui::*;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -104,17 +105,17 @@ pub fn ocupado() -> bool { unsafe {
 
 /// Abre no navegador o formulário de bug, já com a versão e o básico do PC. Vai depois do #, que o navegador não manda ao site:
 /// a pessoa vê a lista na página e pode desligar antes de enviar.
-pub fn relata(vista: bool) { unsafe {
+pub fn relata(tema: u8) { unsafe {
     let mut b = [0u16; 16]; let mut n = size_of_val(&b) as u32;
     let _ = RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), w!("CurrentBuild"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut n));
     let win = String::from_utf16_lossy(&b); let win = win.trim_end_matches('\0');
-    let u = endereco(win, vista, &crate::sensores::placa(), GetSystemMetrics(SM_CMONITORS));
+    let u = endereco(win, tema, &crate::sensores::placa(), GetSystemMetrics(SM_CMONITORS));
     if std::env::var_os("GOTA_TESTE").is_some() { eprintln!("relato: {u}"); return; }
     ShellExecuteW(None, w!("open"), &HSTRING::from(u), None, None, SW_SHOWNORMAL);
 } }
-fn endereco(win: &str, vista: bool, video: &str, telas: i32) -> String {
+fn endereco(win: &str, tema: u8, video: &str, telas: i32) -> String {
     let cod = |t: &str| t.bytes().map(|c| if c.is_ascii_alphanumeric() || b"-._".contains(&c) { (c as char).to_string() } else { format!("%{c:02X}") }).collect::<String>();
-    format!("https://{SITE}/relatar#versao={VERSAO}&windows={}&tema={}&video={}&telas={telas}", cod(win), cod(if vista { "Windows Vista" } else { "Liquid Glass" }), cod(video))
+    format!("https://{SITE}/relatar#versao={VERSAO}&windows={}&tema={}&video={}&telas={telas}", cod(win), cod(crate::config::NOMES_TEMA[tema as usize]), cod(video))
 }
 
 static BAIXADO: AtomicU32 = AtomicU32::new(0);
@@ -142,20 +143,20 @@ fn atualiza(n: Nova, h: isize) {
 pub enum Fase { Procurando, Nova(Nova), Baixando(Nova), EmDia, /** O que mudou; `true` logo depois de atualizar. */ Log(bool, Vec<String>), Erro(String, Option<Nova>) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Alvo { Fechar, Botao, Pular }
-struct Aviso { hwnd: HWND, fase: Fase, linhas: Vec<(String, bool)>, alt: f32, fundo: Pincel, e: f32, prog: Mola, entra: Mola, aperto: Mola, apertado: Option<Alvo>, sobre: Option<Alvo>, ult: Instant, vida: f32, andando: bool, mudo: bool }
+struct Aviso { pele: Pele, hwnd: HWND, fase: Fase, linhas: Vec<(String, bool)>, alt: f32, fundo: Pincel, e: f32, prog: Mola, entra: Mola, aperto: Mola, apertado: Option<Alvo>, sobre: Option<Alvo>, ult: Instant, vida: f32, andando: bool, mudo: bool }
 static mut V: *mut Aviso = std::ptr::null_mut();
 
 /// Quebra o texto em linhas que cabem em `larg`.
 fn quebra(t: &str, tam: f32, larg: f32) -> Vec<String> {
     let mut v: Vec<String> = vec![]; let mut l = String::new();
-    for p in t.split_whitespace() { let c = if l.is_empty() { p.to_string() } else { format!("{l} {p}") }; if !l.is_empty() && mascara(&c, tam, Normal, 0.0).1 > larg { v.push(std::mem::replace(&mut l, p.to_string())); } else { l = c; } }
+    for p in t.split_whitespace() { let c = if l.is_empty() { p.to_string() } else { format!("{l} {p}") }; if !l.is_empty() && mascara(&c, tam, Normal, 0.0, false).1 > larg { v.push(std::mem::replace(&mut l, p.to_string())); } else { l = c; } }
     if !l.is_empty() { v.push(l); } v
 }
 const MAX_LINHAS: usize = 9;
 impl Aviso {
     fn novo(fase: Fase, e: f32, mudo: bool) -> Self {
         let m = |x, r| Mola::nova(x, r, 1.0);
-        let mut a = Self { hwnd: HWND::default(), fase: Fase::EmDia, linhas: vec![], alt: 0.0, fundo: Pincel::novo(1.0, 1.0, 1.0), e, prog: m(0.0, 0.35), entra: m(0.0, 0.42), aperto: m(0.0, 0.22), apertado: None, sobre: None, ult: Instant::now(), vida: 0.0, andando: false, mudo };
+        let mut a = Self { pele: crate::app().map_or(Pele::de(&crate::config::Config::padrao()), |a| Pele::de(&a.cfg)), hwnd: HWND::default(), fase: Fase::EmDia, linhas: vec![], alt: 0.0, fundo: Pincel::novo(1.0, 1.0, 1.0), e, prog: m(0.0, 0.35), entra: m(0.0, 0.42), aperto: m(0.0, 0.22), apertado: None, sobre: None, ult: Instant::now(), vida: 0.0, andando: false, mudo };
         a.entra.alvo = 1.0; a.troca(fase); a
     }
     fn troca(&mut self, f: Fase) {
@@ -164,15 +165,30 @@ impl Aviso {
             if v.len() > MAX_LINHAS { v.truncate(MAX_LINHAS - 1); v.push(("e outras melhorias".into(), true)); } v
         } _ => vec![] };
         let alt = if self.linhas.is_empty() { 332.0 } else { (if matches!(f, Fase::Log(..)) { 346.0 } else { 390.0 }) + self.linhas.len() as f32 * 22.0 } + if matches!(f, Fase::Nova(_) | Fase::Baixando(_)) && self.linhas.is_empty() { 50.0 } else { 0.0 };
-        if alt != self.alt { self.alt = alt; self.fundo = placa(self.e, alt); }
+        // no Vista e no 98 os botões ficam lado a lado no rodapé, e a janela é mais baixa
+        let alt = if self.pele.preta() { alt } else { if self.linhas.is_empty() { 306.0 } else { 324.0 + self.linhas.len() as f32 * 22.0 } }; let novo = crate::app().map_or(self.pele, |a| Pele::de(&a.cfg));
+        if novo != self.pele { self.pele = novo; self.alt = 0.0; return self.troca(f); }
+        if alt != self.alt { self.alt = alt; self.fundo = if self.pele.preta() { placa(self.e, alt) } else { self.moldura(alt) }; }
         self.vida = 0.0; self.fase = f;
     }
-    fn botoes(&self) -> (f32, f32) { if matches!(self.fase, Fase::Nova(_) | Fase::Baixando(_)) { (self.alt - 118.0, self.alt - 60.0) } else { (self.alt - 74.0, 0.0) } }
+    /// A janela do tema com o desenho da gota num quadro, no alto.
+    fn moldura(&self, alt: f32) -> Pincel {
+        let (e, w) = (self.e, Pele::velha(&self.pele)); let mut p = self.pele.janela(L, alt, e, "Atualização do Gota", alt - 56.0); let arte = placa(e, 480.0); let (x, y, l, a) = if w { (14.0, 34.0, L - 28.0, 142.0) } else { (8.0, 32.0, L - 16.0, 146.0) };
+        if w { crate::retro::campo(&mut p, x - 2.0, y - 2.0, l + 4.0, a + 4.0, 0); }
+        let q = crate::retro::r(&p, x, y, l, a); let sobe = (6.0 * e) as i32; for j in q[1]..q[3] { for i in q[0]..q[2] { let k = ((j - q[1] + (28.0 * e) as i32 - sobe) as usize * arte.w + i as usize) * 4; let c = &arte.px[k..k + 4]; p.poe(i, j, [c[2] as f32 / 255.0, c[1] as f32 / 255.0, c[0] as f32 / 255.0, 1.0], 1.0); } }
+        if w { crate::retro::trama(&mut p, q); } p
+    }
+    /// Áreas do botão principal e do "Pular".
+    fn botoes(&self) -> ([f32; 4], [f32; 4]) {
+        let dois = matches!(self.fase, Fase::Nova(_) | Fase::Baixando(_)); let a = self.alt;
+        if !self.pele.preta() { return if dois { ([L - 300.0, a - 45.0, 136.0, 30.0], [L - 156.0, a - 45.0, 136.0, 30.0]) } else { ([L - 156.0, a - 45.0, 136.0, 30.0], [0.0; 4]) }; }
+        if dois { ([32.0, a - 118.0, L - 64.0, 50.0], [32.0, a - 60.0, L - 64.0, 42.0]) } else { ([32.0, a - 74.0, L - 64.0, 50.0], [0.0; 4]) }
+    }
     fn alvo(&self, x: f32, y: f32) -> Option<Alvo> {
-        let em = |y0: f32, h: f32| x >= 32.0 && x <= L - 32.0 && y >= y0 && y <= y0 + h; let (b1, b2) = self.botoes();
-        if x >= L - 58.0 && x <= L - 14.0 && y >= 14.0 && y <= 58.0 { return Some(Alvo::Fechar); }
-        if !matches!(self.fase, Fase::Procurando | Fase::Baixando(_)) && em(b1, 50.0) { return Some(Alvo::Botao); }
-        if matches!(self.fase, Fase::Nova(_)) && em(b2, 42.0) { return Some(Alvo::Pular); } None
+        let em = |r: [f32; 4]| x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]; let (b1, b2) = self.botoes();
+        if em(self.pele.area_fechar(L, 36.0)) { return Some(Alvo::Fechar); }
+        if !matches!(self.fase, Fase::Procurando | Fase::Baixando(_)) && em(b1) { return Some(Alvo::Botao); }
+        if matches!(self.fase, Fase::Nova(_)) && em(b2) { return Some(Alvo::Pular); } None
     }
     /// Avança as molas; devolve se ainda há o que animar.
     fn passo(&mut self) -> bool {
@@ -181,22 +197,21 @@ impl Aviso {
         let mut anda = matches!(self.fase, Fase::Baixando(_) | Fase::Procurando); for m in [&mut self.prog, &mut self.entra, &mut self.aperto] { m.passo(dt); anda |= !m.parada(); } anda
     }
     fn desenha(&self) -> Pincel {
-        let mut p = self.fundo.clone(); fechar(&mut p, L - 36.0, 36.0, self.sobre == Some(Alvo::Fechar));
+        let mut p = self.fundo.clone(); let pl = self.pele; let (forte, suave) = (pl.texto(), pl.suave()); pl.fechar(&mut p, L, 36.0, self.sobre == Some(Alvo::Fechar), self.apertado == Some(Alvo::Fechar));
         let (tit, sub) = match &self.fase {
             Fase::Procurando => ("Procurando".into(), "Vendo se saiu versão nova".into()), Fase::EmDia => ("Tudo em dia".into(), format!("O Gota {VERSAO} é a versão mais nova")),
             Fase::Nova(n) => (format!("Gota {}", n.versao), format!("Versão nova. Você está na {VERSAO}")), Fase::Baixando(n) => (format!("Gota {}", n.versao), "O app reabre sozinho quando terminar".into()),
             Fase::Log(true, _) => ("Atualizado".into(), format!("O que há de novo no Gota {VERSAO}")), Fase::Log(..) => ("Novidades".into(), format!("O que mudou no Gota {VERSAO}")), Fase::Erro(m, _) => ("Não deu certo".into(), m.clone()) };
-        p.texto(&tit, L / 2.0, 208.0, 32.0, Forte, Meio, BRANCO, L - 40.0); p.texto(&sub, L / 2.0, 233.0, 15.0, Normal, Meio, SUAVE, L - 48.0);
-        for (i, (t, novo)) in self.linhas.iter().enumerate() { let y = 272.0 + i as f32 * 22.0; if *novo { p.circulo(41.0, y - 5.0, 2.6, BRANCO); } p.texto(t, 56.0, y, 15.0, Normal, Esq, rgb(0xffffff, 0.92), 0.0); }
-        let (b1, b2) = self.botoes(); let q = |a: Alvo| (self.sobre == Some(a)) as u8 as f32; let k = |a: Alvo| if self.apertado == Some(a) { self.aperto.x * 3.0 } else { 0.0 };
+        pl.escreve(&mut p, &tit, L / 2.0, 208.0, 32.0, Forte, Meio, forte, L - 40.0); pl.escreve(&mut p, &sub, L / 2.0, 233.0, 15.0, Normal, Meio, suave, L - 48.0);
+        for (i, (t, novo)) in self.linhas.iter().enumerate() { let y = 272.0 + i as f32 * 22.0; if *novo { p.circulo(41.0, y - 5.0, 2.6, forte); } pl.escreve(&mut p, t, 56.0, y, 15.0, Normal, Esq, forte, 0.0); }
+        let (b1, b2) = self.botoes(); let q = |a: Alvo| (self.sobre == Some(a)) as u8 as f32; let k = |a: Alvo| if self.apertado == Some(a) { self.aperto.x } else { 0.0 };
         match &self.fase {
-            Fase::Baixando(_) => { let v = self.prog.x.clamp(0.0, 1.0); p.texto(&if v < 0.995 { format!("Baixando {:.0}%", v * 100.0) } else { "Instalando".into() }, L / 2.0, b1 + 24.0, 15.0, Semi, Meio, BRANCO, 0.0);
-                p.barra(32.0, b1 + 46.0, L - 64.0, 6.0, 3.0, rgb(0xffffff, 0.20)); p.barra(32.0, b1 + 46.0, ((L - 64.0) * v).max(6.0), 6.0, 3.0, BRANCO); }
-            Fase::Procurando => { let c = (self.vida * 2.2).sin() * 0.5 + 0.5; let w = 90.0; p.barra(32.0, b1 + 22.0, L - 64.0, 6.0, 3.0, rgb(0xffffff, 0.20)); p.barra(32.0 + (L - 64.0 - w) * c, b1 + 22.0, w, 6.0, 3.0, BRANCO); }
+            Fase::Baixando(_) => { let v = self.prog.x.clamp(0.0, 1.0); let t = if v < 0.995 { format!("Baixando {:.0}%", v * 100.0) } else { "Instalando".into() };
+                if pl.preta() { p.texto(&t, L / 2.0, b1[1] + 24.0, 15.0, Semi, Meio, BRANCO, 0.0); pl.progresso(&mut p, 32.0, b1[1] + 46.0, L - 64.0, 0.0, v); } else { pl.escreve(&mut p, &t, 24.0, b1[1] + 20.0, 13.5, Normal, Esq, forte, 0.0); pl.progresso(&mut p, 150.0, b1[1] + 8.0, L - 174.0, 0.0, v); } }
+            Fase::Procurando => { let c = (self.vida * 2.2).sin() * 0.5 + 0.5; let w = 90.0 / (L - 64.0); let y = if pl.preta() { b1[1] + 22.0 } else { b1[1] + 8.0 }; pl.progresso(&mut p, 32.0, y, L - 64.0, (1.0 - w) * c, (1.0 - w) * c + w); }
             f => {
-                let z = k(Alvo::Botao); p.barra(32.0 + z, b1 + z * 0.4, L - 64.0 - 2.0 * z, 50.0 - z * 0.8, 25.0 - z * 0.4, rgb(0xffffff, 0.92 + 0.08 * q(Alvo::Botao)));
-                p.texto(match f { Fase::Nova(_) => "Atualizar agora", Fase::Erro(..) => "Tentar de novo", _ => "Fechar" }, L / 2.0, b1 + 31.0, 17.0, Semi, Meio, rgb(0x1d1d1f, 1.0), 0.0);
-                if matches!(f, Fase::Nova(_)) { let z = k(Alvo::Pular); p.barra(32.0 + z, b2 + z * 0.4, L - 64.0 - 2.0 * z, 42.0 - z * 0.8, 21.0 - z * 0.4, rgb(0xffffff, 0.14 + 0.08 * q(Alvo::Pular))); p.texto("Pular esta versão", L / 2.0, b2 + 26.5, 15.0, Semi, Meio, BRANCO, 0.0); }
+                pl.botao(&mut p, b1, match f { Fase::Nova(_) => "Atualizar agora", Fase::Erro(..) => "Tentar de novo", _ => "Fechar" }, 17.0, q(Alvo::Botao), k(Alvo::Botao), true);
+                if matches!(f, Fase::Nova(_)) { pl.botao(&mut p, b2, "Pular esta versão", 15.0, q(Alvo::Pular), k(Alvo::Pular), false); }
             }
         }
         let k = self.entra.x.clamp(0.0, 1.0); if k < 0.998 { let k = (k * 256.0) as u32; for v in &mut p.px { *v = (*v as u32 * k >> 8) as u8; } } p
@@ -239,6 +254,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
     }
     LRESULT(0)
 }
+/// O tema mudou com o aviso aberto: ele troca de cara junto.
+pub fn veste() { unsafe { if let Some(j) = V.as_mut() { j.troca(j.fase.clone()); j.lugar(); mostra(j.hwnd, &j.desenha()); } } }
 pub fn aberta() -> Option<Fase> { unsafe { V.as_ref().map(|j| j.fase.clone()) } }
 /// Mostra (ou atualiza) o aviso sem roubar o foco de quem está usando o PC.
 pub fn mostra_aviso(f: Fase, mudo: bool) { unsafe {
@@ -257,9 +274,9 @@ pub fn fotos(pasta: &str) {
     assert_eq!(le(&t, "1.10.0"), Ok(None)); assert_eq!(le(&t, "1.11.0"), Ok(None)); assert!(le("<html>404</html>", "1.0.0").is_err()); assert!(le("versao=2.0.0\nbytes=900000\nsha256=curto", "1.0.0").is_err()); assert!(le("versao=2.0\n", "1.0.0").is_err());
     assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     for (k, f) in [("nova", Fase::Nova(n.clone())), ("baixando", Fase::Baixando(n.clone())), ("procurando", Fase::Procurando), ("emdia", Fase::EmDia), ("feita", log(Some("1.0.0"))), ("log", log(None)), ("erro", Fase::Erro("Sem conexão com a internet".into(), None))] {
-        let mut j = Aviso::novo(f, 1.0, true); j.entra.fixa(1.0); j.prog.fixa(0.62); j.vida = 0.4; let _ = std::fs::write(format!("{pasta}/aviso_{k}.bmp"), bmp(&j.desenha()));
+        for t in 0..crate::config::NT as u8 { let mut c = crate::config::Config::padrao(); c.tema = t; let mut j = Aviso::novo(Fase::EmDia, 1.0, true); j.pele = Pele::de(&c); j.alt = 0.0; j.troca(f.clone()); j.entra.fixa(1.0); j.prog.fixa(0.62); j.vida = 0.4; let _ = std::fs::write(format!("{pasta}/aviso_{k}_{t}.bmp"), bmp(&j.desenha())); }
     }
     assert!(!notas(LOG, |v| Some(v) == numero(VERSAO)).is_empty(), "falta a seção desta versão no novidades.txt"); assert_eq!(notas(&t, |v| v < (1, 9, 0)), ["Primeira versão"]);
-    assert!(endereco("22631", true, "AMD Radeon(TM) & Cia", 2).ends_with("&windows=22631&tema=Windows%20Vista&video=AMD%20Radeon%28TM%29%20%26%20Cia&telas=2"));
+    assert!(endereco("22631", crate::config::VISTA, "AMD Radeon(TM) & Cia", 2).ends_with("&windows=22631&tema=Windows%20Vista&video=AMD%20Radeon%28TM%29%20%26%20Cia&telas=2"));
     println!("regras de versão ok");
 }

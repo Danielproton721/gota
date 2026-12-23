@@ -11,20 +11,27 @@ pub const SISTEMA: usize = 2;
 pub const MUSICA: usize = 3;
 pub const NOMES: [&str; N] = ["Relógio", "Calendário", "Desempenho", "Música"];
 /// Espaço reservado para cada um: o maior tamanho entre os estilos.
-pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 188.0), (380.0, 338.0), (380.0, 350.0)];
+pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 188.0), (380.0, 342.0), (380.0, 350.0)];
 const TAM_RELOGIO: [(f32, f32); 3] = [(520.0, 224.0), (330.0, 156.0), (224.0, 224.0)];
 const TAM_PLAYER: [(f32, f32); 3] = [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)];
 pub const RAIO_DISCO: f32 = 104.0;
-pub fn tam(i: usize, c: &Config) -> (f32, f32) { match i { RELOGIO => TAM_RELOGIO[c.e(ROSTO) as usize], MUSICA => TAM_PLAYER[c.e(PLAYER) as usize], SISTEMA => (380.0, altura_sistema(c)), _ => MAX[i] } }
+pub fn tam(i: usize, c: &Config) -> (f32, f32) { if c.w98() { return crate::retro::tam(i, c); } match i { RELOGIO => TAM_RELOGIO[c.e(ROSTO) as usize], MUSICA => TAM_PLAYER[c.e(PLAYER) as usize], SISTEMA => (380.0, altura_sistema(c)), _ => MAX[i] } }
 /// Anterior, tocar/pausar e próxima: centro e raio, em cada estilo de player.
-pub const BOTOES: [[(f32, f32, f32); 3]; 3] = [[(136.0, 142.0, 20.0), (190.0, 142.0, 24.0), (244.0, 142.0, 20.0)], [(258.0, 44.0, 18.0), (302.0, 44.0, 22.0), (346.0, 44.0, 18.0)], [(66.0, 315.0, 20.0), (124.0, 315.0, 26.0), (182.0, 315.0, 20.0)]];
+const BOTOES: [[(f32, f32, f32); 3]; 3] = [[(136.0, 142.0, 20.0), (190.0, 142.0, 24.0), (244.0, 142.0, 20.0)], [(258.0, 44.0, 18.0), (302.0, 44.0, 22.0), (346.0, 44.0, 18.0)], [(66.0, 315.0, 20.0), (124.0, 315.0, 26.0), (182.0, 315.0, 20.0)]];
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Acao { Anterior, Toca, Proxima, Esconde, Ajusta, MesMais, MesMenos, AnoMais, AnoMenos, Hoje }
+/// O botão em (x, y), em unidades do widget.
+pub fn acao(i: usize, c: &Config, x: f32, y: f32) -> Option<Acao> {
+    if c.w98() { return crate::retro::acao(i, c, x, y); } if i != MUSICA { return None; }
+    BOTOES[c.e(PLAYER) as usize].iter().position(|b| (x - b.0).hypot(y - b.1) < b.2 + 4.0).map(|k| [Acao::Anterior, Acao::Toca, Acao::Proxima][k])
+}
 pub const TRACOS: [Peso; 3] = [Normal, Semi, Forte];
 /// Quanto o conteúdo encolhe para não vazar por cantos muito redondos.
-pub fn folga(c: &Config) -> f32 { let t = ((c.f(CANTOS) - 0.45) / 0.55).clamp(0.0, 1.0); 1.0 - 0.15 * t }
+pub fn folga(c: &Config) -> f32 { if c.w98() { return 1.0; } let t = ((c.f(CANTOS) - 0.45) / 0.55).clamp(0.0, 1.0); 1.0 - 0.15 * t }
 pub fn hora(t: &SYSTEMTIME, c: &Config) -> String { if c.ger[DOZE] == 1 { format!("{}:{:02}", (t.wHour + 11) % 12 + 1, t.wMinute) } else { format!("{:02}:{:02}", t.wHour, t.wMinute) } }
 
-const DIAS: [&str; 7] = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
-const MESES: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+pub const DIAS: [&str; 7] = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+pub const MESES: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const BRANCO: Cor = rgb(0xffffff, 1.0);
 const SUAVE: Cor = rgb(0xffffff, 0.74);
 const TRILHO: Cor = rgb(0xffffff, 0.20);
@@ -59,8 +66,8 @@ fn paleta(vista: bool) -> Paleta {
     if vista { Paleta { destaque: rgb(0xffb43c, 1.0), a: rgb(0x9be84a, 1.0), b: rgb(0x45d0f5, 1.0), c: rgb(0xffb43c, 1.0), d: rgb(0x5fe3b4, 1.0) } }
     else { Paleta { destaque: rgb(0xff5247, 1.0), a: BRANCO, b: BRANCO, c: BRANCO, d: BRANCO } }   // vidro não tem cor própria: vermelho só na data
 }
-fn maiuscula(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |p| p.to_uppercase().collect::<String>() + c.as_str()) }
-fn dias_no_mes(a: u16, m: u16) -> u16 { match m { 2 => if a % 4 == 0 && (a % 100 != 0 || a % 400 == 0) { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 } }
+pub fn maiuscula(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |p| p.to_uppercase().collect::<String>() + c.as_str()) }
+pub fn dias_no_mes(a: u16, m: u16) -> u16 { match m { 2 => if a % 4 == 0 && (a % 100 != 0 || a % 400 == 0) { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 } }
 fn mmss(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 60, s % 60) }
 
 pub fn relogio(p: &mut Pincel, t: &SYSTEMTIME, c: &Config) {
@@ -78,7 +85,7 @@ pub fn relogio(p: &mut Pincel, t: &SYSTEMTIME, c: &Config) {
         }
         return;
     }
-    let pal = paleta(c.vista); let gira = |g: f32, r: f32| (cx + g.sin() * r, cy - g.cos() * r); let volta = std::f32::consts::TAU;
+    let pal = paleta(c.vista()); let gira = |g: f32, r: f32| (cx + g.sin() * r, cy - g.cos() * r); let volta = std::f32::consts::TAU;
     for i in 0..60 {
         let g = i as f32 / 60.0 * volta; let h = i % 5 == 0;
         let (a, b) = (gira(g, if h { 82.0 } else { 87.0 }), gira(g, 90.0));
@@ -113,40 +120,49 @@ pub fn calendario(p: &mut Pincel, t: &SYSTEMTIME, vista: bool) {
     }
 }
 
+/// Uma medida escolhida: uso de 0 a 1 (None quando o PC não informa), temperatura ou tamanho ao lado, e se está quente demais.
+pub struct Medida { pub qual: usize, pub uso: Option<f32>, pub nome: &'static str, pub extra: String, pub quente: bool }
+fn gigas(v: f32) -> String { if v >= 1000.0 { format!("{:.1} TB", v / 1024.0).replace('.', ",") } else if v >= 100.0 { format!("{v:.0} GB") } else { format!("{v:.1} GB").replace('.', ",") } }
+pub fn medidas(s: &Sis, c: &Config) -> Vec<Medida> {
+    let grau = |t: Option<f32>| t.filter(|_| c.ger[GRAUS] == 1).map_or(("em uso".to_string(), false), |t| (format!("{t:.0} °C"), t >= 85.0));
+    [(PROC, Some(s.cpu), "Processador", grau(s.cpu_c)), (VIDEO, s.gpu, "Placa de vídeo", grau(s.gpu_c)), (MEMO, Some(s.ram), "Memória", (gigas(s.ram_gb), false))].into_iter()
+        .filter(|m| c.ger[m.0] == 1).map(|(qual, uso, nome, (extra, quente))| Medida { qual, uso, nome, extra, quente }).collect()
+}
+/// Nome, espaço livre e uso (None se não está ligado) do disco `l`.
+pub fn disco(s: &Sis, l: u8) -> (String, String, Option<f32>) {
+    let d = s.discos.iter().find(|d| d.letra == l); let nome = d.map_or("", |d| d.nome.as_str());
+    (if nome.is_empty() { format!("Disco {}:", l as char) } else { format!("{}: {nome}", l as char) }, match d { Some(d) if d.la => format!("{} livres", gigas(d.livre_gb)), Some(_) => "não conectado".into(), None => String::new() }, d.filter(|d| d.la).map(|d| d.uso))
+}
+
 /// Em cima, um anel para cada medida escolhida; embaixo, uma linha por disco.
 pub fn sistema(p: &mut Pincel, s: &Sis, c: &Config) {
-    let pal = paleta(c.vista); let g = &c.ger; let alerta = rgb(0xffb340, 1.0);      // âmbar é alerta: acima de 90%
-    let tam = |v: f32| if v >= 1000.0 { format!("{:.1} TB", v / 1024.0).replace('.', ",") } else if v >= 100.0 { format!("{v:.0} GB") } else { format!("{v:.1} GB").replace('.', ",") };
-    let quente = |t: Option<f32>| match t.filter(|_| g[GRAUS] == 1) { Some(t) => (format!("{t:.0} °C"), if t >= 85.0 { rgb(0xff6a5e, 1.0) } else { SUAVE }), None => ("em uso".into(), SUAVE) };
-    let mut v = vec![]; if g[PROC] == 1 { v.push((Some(s.cpu), "Processador", quente(s.cpu_c), pal.a)); } if g[VIDEO] == 1 { v.push((s.gpu, "Placa de vídeo", quente(s.gpu_c), pal.d)); } if g[MEMO] == 1 { v.push((Some(s.ram), "Memória", (tam(s.ram_gb), SUAVE), pal.b)); }
-    let n = v.len() as f32; let nd = discos(c).count(); if v.is_empty() && nd == 0 { p.texto("Escolha o que mostrar em Personalizar", 190.0, 49.0, 14.0, Normal, Meio, SUAVE, 340.0); return; }
+    let pal = paleta(c.vista()); let alerta = rgb(0xffb340, 1.0);      // âmbar é alerta: acima de 90%
+    let v = medidas(s, c); let n = v.len() as f32; let nd = discos(c).count(); if v.is_empty() && nd == 0 { p.texto("Escolha o que mostrar em Personalizar", 190.0, 49.0, 14.0, Normal, Meio, SUAVE, 340.0); return; }
     let desce = if nd == 0 { 8.0 } else { 0.0 };
-    for (i, (f, nome, (sub, cor), c)) in v.into_iter().enumerate() {
-        let x = 190.0 + (i as f32 - (n - 1.0) / 2.0) * 118.0; let y = 49.0 + desce; let u = f.unwrap_or(0.0);
-        p.anel(x, y, 32.0, 7.0, u, TRILHO, if u > 0.9 { alerta } else { c });
-        p.texto(&f.map_or("–".into(), |f| format!("{:.0}%", f * 100.0)), x, y + 6.0, 16.0, Semi, Meio, BRANCO, 0.0);
-        p.texto(nome, x, y + 53.0, 13.5, Semi, Meio, BRANCO, 0.0); p.texto(&sub, x, y + 69.0, 12.0, Normal, Meio, cor, 0.0);
+    for (i, m) in v.into_iter().enumerate() {
+        let x = 190.0 + (i as f32 - (n - 1.0) / 2.0) * 118.0; let y = 49.0 + desce; let u = m.uso.unwrap_or(0.0); let cor = match m.qual { PROC => pal.a, VIDEO => pal.d, _ => pal.b };
+        p.anel(x, y, 32.0, 7.0, u, TRILHO, if u > 0.9 { alerta } else { cor });
+        p.texto(&m.uso.map_or("–".into(), |f| format!("{:.0}%", f * 100.0)), x, y + 6.0, 16.0, Semi, Meio, BRANCO, 0.0);
+        p.texto(m.nome, x, y + 53.0, 13.5, Semi, Meio, BRANCO, 0.0); p.texto(&m.extra, x, y + 69.0, 12.0, Normal, Meio, if m.quente { rgb(0xff6a5e, 1.0) } else { SUAVE }, 0.0);
     }
     for (i, l) in discos(c).enumerate() {
-        let y = topo_discos(c) + i as f32 * LINHA; let d = s.discos.iter().find(|d| d.letra == l); let nome = d.map_or("", |d| d.nome.as_str());
-        let dir = match d { Some(d) if d.la => format!("{} livres", tam(d.livre_gb)), Some(_) => "não conectado".into(), None => String::new() };
-        let w = p.texto(&dir, 360.0, y + 12.0, 12.0, Normal, Dir, SUAVE, 0.0);
-        p.texto(&if nome.is_empty() { format!("Disco {}:", l as char) } else { format!("{}: {nome}", l as char) }, 20.0, y + 12.0, 13.0, Semi, Esq, BRANCO, 326.0 - w);
-        p.barra(20.0, y + 19.0, 340.0, 5.0, 2.5, TRILHO); if let Some(d) = d.filter(|d| d.la) { p.barra(20.0, y + 19.0, (340.0 * d.uso).max(5.0), 5.0, 2.5, if d.uso > 0.9 { alerta } else { pal.c }); }
+        let y = topo_discos(c) + i as f32 * LINHA; let (nome, livre, uso) = disco(s, l);
+        let w = p.texto(&livre, 360.0, y + 12.0, 12.0, Normal, Dir, SUAVE, 0.0); p.texto(&nome, 20.0, y + 12.0, 13.0, Semi, Esq, BRANCO, 326.0 - w);
+        p.barra(20.0, y + 19.0, 340.0, 5.0, 2.5, TRILHO); if let Some(u) = uso { p.barra(20.0, y + 19.0, (340.0 * u).max(5.0), 5.0, 2.5, if u > 0.9 { alerta } else { pal.c }); }
     }
 }
 /// Os discos escolhidos, em ordem de letra; o widget tem lugar para seis.
 pub const MAX_DISCOS: usize = 6;
 const LINHA: f32 = 34.0;
-fn discos(c: &Config) -> impl Iterator<Item = u8> + '_ { (0..26u8).filter(|i| c.discos >> i & 1 == 1).map(|i| b'A' + i).take(MAX_DISCOS) }
+pub fn discos(c: &Config) -> impl Iterator<Item = u8> + '_ { (0..26u8).filter(|i| c.discos >> i & 1 == 1).map(|i| b'A' + i).take(MAX_DISCOS) }
 fn topo_discos(c: &Config) -> f32 { if c.ger[PROC] + c.ger[VIDEO] + c.ger[MEMO] > 0 { 130.0 } else { 14.0 } }
 fn altura_sistema(c: &Config) -> f32 { let n = discos(c).count() as f32; if n > 0.0 { topo_discos(c) + n * LINHA + 4.0 } else if topo_discos(c) > 100.0 { 146.0 } else { 88.0 } }
 
 pub fn musica(p: &mut Pincel, t: &Tocando, c: &Config) {
-    let pal = paleta(c.vista); let e = c.e(PLAYER) as usize;
+    let pal = paleta(c.vista()); let e = c.e(PLAYER) as usize;
     let capa = |p: &mut Pincel, x: f32, y: f32, l: f32, r: f32| if t.capa.is_empty() { p.barra(x, y, l, l, r, rgb(0xffffff, 0.16)); nota(p, x + l / 2.0, y + l / 2.0); } else { p.imagem(&t.capa, CAPA, x, y, l, r); };
     let (ti, ar) = if t.ativo { (t.titulo.as_str(), t.artista.as_str()) } else { ("Nada tocando", "Dê play em qualquer app") };
-    let f = if t.dur > 0.0 { t.agora() / t.dur } else { 0.0 }; let tem = t.ativo && t.dur > 0.0; let cheia = if c.vista { pal.b } else { BRANCO };
+    let f = if t.dur > 0.0 { t.agora() / t.dur } else { 0.0 }; let tem = t.ativo && t.dur > 0.0; let cheia = if c.vista() { pal.b } else { BRANCO };
     let barra = |p: &mut Pincel, x: f32, y: f32, l: f32| { p.barra(x, y, l, 4.0, 2.0, TRILHO); if tem { p.barra(x, y, (l * f).max(4.0), 4.0, 2.0, cheia); } };
     match e {
         0 => {

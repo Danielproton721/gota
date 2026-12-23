@@ -1,6 +1,7 @@
 // Gota — vidro dos widgets.
 // Tema 0: Liquid Glass (refração por Snell + dispersão espectral nas bordas).
 // Tema 1: Windows Vista (Aero: desfoque, reflexo na metade de cima, aurora).
+// Windows 98: placa cinza; relevo, título e o resto vêm prontos no conteúdo. Entra e sai por trama de pontos.
 
 #define MAX_W 6
 #define MAX_B 48
@@ -11,6 +12,7 @@ cbuffer Cena : register(b0) {
     float4 luz;             // direção x,y; escala; fosco
     float4 extra;           // amostras do espectro (cai em GPU fraca); refração; prisma; opacidade
     float4 forma;           // relógio: disco, placa; luz na borda; sombra
+    float4 retro;           // Windows 98: quanto já entrou (0..1), tamanho do ponto, entrando (1) ou saindo (0), na troca
     float4 W[MAX_W * 4];    // [0] cx,cy,hx,hy  [1] raio,tipo,mistura,opacidade  [2] atlas uv  [3] foco,raio da placa do relógio,bisel,clarear
     float4 B[MAX_B];        // x,y,raio,brilho
 };
@@ -258,26 +260,32 @@ float3 vista(float2 p, Campo c, float2 L) {
     return col;
 }
 
+static const float PONTOS[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+float trama(float2 p) { uint2 q = (uint2)(p / retro.y) % 4; return (PONTOS[q.y * 4 + q.x] + .5) / 16; }
+
 float4 ps(float4 sp : SV_Position) : SV_Target {
     float2 p = sp.xy; float e = luz.z, tema = tela.w;
     Campo c = campo(p);
     float cob = saturate(.5 - c.s.d);
     int k = max(c.dono, 0); float4 w3 = W[k * 4 + 3], w1 = W[k * 4 + 1];
-    float2 L = normalize(luz.xy);
+    float2 L = normalize(luz.xy); bool velho = retro.x > .001 && trama(p) < retro.x;     // este ponto já é do Windows 98?
 
     // sombra: difusa e deslocada; bolhas pequenas quase não projetam
     float sombra = 0;
-    [branch] if (cob < 1 && forma.w > .01) {
+    [branch] if (velho) sombra = cob < 1 && campo(p - round(float2(4, 5) * e)).s.d < 0 ? .30 * forma.w : 0;   // chapada, sem desfoque
+    else [branch] if (cob < 1 && forma.w > .01) {
         Campo z = campo(p - float2(0, lerp(9, 4, tema) * e));
         float dd = max(z.s.d, 0) / e, peso = saturate(z.s.b / (18 * e));
         sombra = lerp(.26 * exp(-dd / 11) + .10 * exp(-dd / 3), .52 * exp(-dd * dd / 60), tema) * lerp(.35, 1, peso) * forma.w;
     }
-    float4 r = float4(0, 0, 0, sombra);
+    float4 r = float4(0, 0, 0, sombra); float3 col = 0;
     if (cob > 0) {
-        float3 col = 0;
-        if (tema < .999) col += liquid(p, c, w3.w, w3.x, L) * (1 - tema);
-        if (tema > .001) col += vista(p, c, L) * tema;
-        col += (ruido(p + 17) - .5) / 255;
+        [branch] if (velho) col = lerp(borrado(p, luz.w), 192. / 255, .35 + .65 * extra.w);
+        else {
+            if (tema < .999) col += liquid(p, c, w3.w, w3.x, L) * (1 - tema);
+            if (tema > .001) col += vista(p, c, L) * tema;
+            col += (ruido(p + 17) - .5) / 255;
+        }
         r = float4(saturate(col) * cob, cob + sombra * (1 - cob));
     }
 
@@ -288,15 +296,17 @@ float4 ps(float4 sp : SV_Position) : SV_Target {
         if (b.w < .01 || max(abs(q.x), abs(q.y)) >= 1) continue;
         float2 t = uv.xy + (q * .5 + .5) * uv.zw, px = uv.zw / (2 * a.zw);
         float m = b.y > .5 ? 1 : b.z;
+        if (retro.w > .5) m = velho == (retro.z > .5); else if (velho) m = 1;    // na troca, cada ponto mostra o conteúdo do seu tema
         float4 o = contB.SampleLevel(linha, t, 0);
         if (m < 1) {
             float sobe = 9 * e * px.y, m2 = m * m * (3 - 2 * m);
             o = contA.SampleLevel(linha, t + float2(0, sobe * m2), 0) * (1 - m2) + contB.SampleLevel(linha, t - float2(0, sobe * (1 - m2)), 0) * m2;
         }
+        if (velho) r = lerp(r, float4(saturate(col), 1), b.w);      // janela é opaca: a de cima cobre a de baixo
         float som = 0;
         som += contB.SampleLevel(linha, t + px * float2(-1.5, -2.5) * e, 0).a + contB.SampleLevel(linha, t + px * float2(1.5, -2.5) * e, 0).a;
         som += contB.SampleLevel(linha, t + px * float2(0, -1) * e, 0).a + contB.SampleLevel(linha, t + px * float2(0, 1.5) * e, 0).a;
-        som *= lerp(.06, .10, tema) * b.w;         // sombra suave do texto
+        som *= velho ? 0 : lerp(.06, .10, tema) * b.w;         // sombra suave do texto
         r.rgb *= 1 - som; r.a = r.a * (1 - som) + som;
         o *= b.w;
         r = r * (1 - o.a) + o;
