@@ -1,6 +1,6 @@
 [package]
 name = "gota"
-version = "1.6.0"
+version = "1.7.0"
 edition = "2021"
 description = "Widgets de vidro para a área de trabalho do Windows"
 license-file = "LICENSE.md"

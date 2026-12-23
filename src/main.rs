@@ -30,8 +30,12 @@ struct App {
     camada: HWND, mesa: HWND,
     #[cfg(feature = "filme")] filme: Option<filme::Filme>,
     cfg: Config, gpu: Gpu, fundo: fundo::Fundo, w: Vec<Widget>, bolhas: Bolhas,
-    /// A maior escala entre os monitores: é dela que sai o tamanho das texturas.
+    /// A maior escala entre widgets e monitores: é dela que sai o tamanho das texturas.
     e: f32, org: (i32, i32),
+    /// Onde cada widget foi deixado. Quem se afasta de um vizinho que cresceu volta para cá quando ele encolhe.
+    casa: [(f32, f32); N],
+    /// Pares que a pessoa deixou encostados de propósito: esses não se afastam.
+    juntos: [[bool; N]; N],
     /// Aparência, sempre a caminho do que o painel pede: refração, prisma, opacidade, luz, sombra, disco, placa e raio dos cantos.
     est: [Mola; 8],
     /// Entre os dois vidros; `retro` é quanto do Windows 98 já entrou.
@@ -53,20 +57,20 @@ fn app() -> Option<&'static mut App> { unsafe { APP.as_mut() } }
 impl App {
     fn slot_y(&self, i: usize) -> u32 { slot(i, self.e) }
     fn meia(&self, i: usize) -> (f32, f32) { let (t, e) = (tam(i, &self.cfg), self.w[i].z.alvo); (t.0 * e / 2.0, t.1 * e / 2.0) }
-    fn zoom_em(&self, x: f32, y: f32) -> f32 { escala(&self.cfg, &tela::em(x as i32 + self.org.0, y as i32 + self.org.1)) }
+    fn zoom_em(&self, i: usize, x: f32, y: f32) -> f32 { escala(&self.cfg, i, &tela::em(x as i32 + self.org.0, y as i32 + self.org.1)) }
 
     /// Acerta a escala de um widget pelo monitor em (x, y). Devolve se mudou.
     fn zoom(&mut self, i: usize, x: f32, y: f32) -> bool {
-        let z = self.zoom_em(x, y); let velho = self.cfg.w98(); let w = &mut self.w[i]; w.tela = tela::id(x as i32 + self.org.0, y as i32 + self.org.1);
+        let z = self.zoom_em(i, x, y); let velho = self.cfg.w98(); let w = &mut self.w[i]; w.tela = tela::id(x as i32 + self.org.0, y as i32 + self.org.1);
         if (z - w.z.alvo).abs() < 1e-3 { return false; }
         if velho { w.z.fixa(z); } else { w.z.alvo = z; }
         true
     }
-    /// Acerta a escala de todos e o tamanho das texturas. Devolve quem precisa ser redesenhado.
-    fn afere(&mut self) -> [bool; N] {
-        let mut v: [bool; N] = std::array::from_fn(|i| { let (x, y) = (self.w[i].x.alvo, self.w[i].y.alvo); self.zoom(i, x, y) });
-        let m = maior_escala(&self.cfg); if m != self.e { self.e = m; v = [true; N]; }
-        if v.contains(&true) { self.texturas(); } v
+    /// Acerta a escala de todos e o tamanho das texturas. Devolve quem mudou de tamanho e se as texturas são outras (aí todos se redesenham).
+    fn afere(&mut self) -> ([bool; N], bool) {
+        let v: [bool; N] = std::array::from_fn(|i| { let (x, y) = (self.w[i].x.alvo, self.w[i].y.alvo); self.zoom(i, x, y) });
+        let m = maior_escala(&self.cfg); let novas = m != self.e; self.e = m;
+        if novas || v.contains(&true) { self.texturas(); } (v, novas)
     }
     fn texturas(&mut self) { let (at, sd) = texturas(self.e, self.w[RELOGIO].z.alvo); if self.gpu.escala(at, sd).is_err() { self.cfg.grava(); reinicia(); } }
     /// Tamanho novo: limpa a faixa inteira antes, para a transição não mostrar o desenho antigo cortado.
@@ -75,25 +79,31 @@ impl App {
     /// O zoom de um monitor ou o tamanho do texto mudou nas configurações do Windows?
     fn confere(&mut self) {
         if self.arrasto.is_some() { return; }
-        let v = self.afere(); if !v.contains(&true) { return; }
-        for i in 0..N { if v[i] { self.refaz(i); } } self.arruma(); self.guarda();
+        let (v, novas) = self.afere(); if !novas && !v.contains(&true) { return; }
+        for i in 0..N { if v[i] { self.refaz(i); } else if novas { self.pinta(i, false); } } self.arruma(); self.guarda();
     }
-    /// Depois de uma mudança de tamanho, quem ficou em cima do vizinho vai para o lugar livre mais próximo.
+    /// Anota onde a pessoa deixou cada widget e quais ficaram encostados, com as escalas `e`.
+    fn assenta(&mut self, e: [f32; N]) {
+        self.casa = std::array::from_fn(|i| (self.w[i].x.alvo, self.w[i].y.alvo)); let m: [(f32, f32); N] = std::array::from_fn(|i| { let t = tam(i, &self.cfg); (t.0 * e[i] / 2.0, t.1 * e[i] / 2.0) });
+        self.juntos = std::array::from_fn(|i| std::array::from_fn(|j| { let (a, b) = (self.casa[i], self.casa[j]); let g = 10.0 * e[i].min(e[j]) - 1.0; self.w[i].ligado && self.w[j].ligado && (a.0 - b.0).abs() < m[i].0 + m[j].0 + g && (a.1 - b.1).abs() < m[i].1 + m[j].1 + g }));
+    }
+    /// Quando alguém muda de tamanho ou aparece, quem ficou em cima do vizinho vai para o lugar livre mais próximo.
     fn arruma(&mut self) {
+        for (w, c) in self.w.iter_mut().zip(self.casa) { w.x.alvo = c.0; w.y.alvo = c.1; }
         // quem está mais perto de um canto da tela fica; os outros se afastam dele
         let canto = |i: usize| { let (x, y) = (self.w[i].x.alvo, self.w[i].y.alvo); let (x0, x1, y0, y1) = self.limites(i, x, y); (x - x0).min(x1 - x).max(0.0).hypot((y - y0).min(y1 - y).max(0.0)) };
         let mut ordem: Vec<(f32, usize)> = (0..N).filter(|i| self.cfg.ligado[*i]).map(|i| (canto(i), i)).collect(); ordem.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut postos: Vec<(f32, f32, f32, f32)> = vec![];
+        let mut postos: Vec<(f32, f32, f32, f32, usize)> = vec![]; let juntos = self.juntos;
         for (_, i) in ordem {
             self.prende(i); let (x, y) = (self.w[i].x.alvo, self.w[i].y.alvo); let (hx, hy) = self.meia(i); let (x0, x1, y0, y1) = self.limites(i, x, y); let g = 20.0 * self.w[i].z.alvo;
-            let livre = |x: f32, y: f32, g: f32| postos.iter().all(|p| (x - p.0).abs() > hx + p.2 + g || (y - p.1).abs() > hy + p.3 + g);
+            let livre = |x: f32, y: f32, g: f32| postos.iter().all(|p| juntos[i][p.4] || (x - p.0).abs() > hx + p.2 + g || (y - p.1).abs() > hy + p.3 + g);
             if !livre(x, y, g * 0.5) {
                 let (mut xs, mut ys) = (vec![x], vec![y]);
                 for p in &postos { xs.extend([p.0 - p.2 - hx - g, p.0 + p.2 + hx + g, p.0, p.0 - p.2 + hx, p.0 + p.2 - hx]); ys.extend([p.1 - p.3 - hy - g, p.1 + p.3 + hy + g, p.1, p.1 - p.3 + hy, p.1 + p.3 - hy]); }
                 let vaga = xs.iter().flat_map(|a| ys.iter().map(move |b| (*a, *b))).filter(|(a, b)| *a >= x0 && *a <= x1 && *b >= y0 && *b <= y1 && livre(*a, *b, g - 1.0)).min_by(|a, b| (a.0 - x).hypot(a.1 - y).total_cmp(&(b.0 - x).hypot(b.1 - y)));
                 if let Some((a, b)) = vaga { self.w[i].x.alvo = a; self.w[i].y.alvo = b; }
             }
-            self.janela_no_lugar(i); postos.push((self.w[i].x.alvo, self.w[i].y.alvo, hx, hy));
+            self.janela_no_lugar(i); postos.push((self.w[i].x.alvo, self.w[i].y.alvo, hx, hy, i));
         }
         self.sujo = true;
     }
@@ -208,7 +218,7 @@ impl App {
     }
     fn jorro(&mut self, x: f32, y: f32, n: usize) {
         if self.cfg.ger[BOLHAS] == 2 || self.cfg.w98() { return; }
-        let e = self.zoom_em(x, y);
+        let e = (0..N).find(|i| { let ((hx, hy), w) = (self.meia(*i), &self.w[*i]); w.ligado && (x - w.x.x).abs() < hx && (y - w.y.x).abs() < hy }).map_or_else(|| tela::em(x as i32 + self.org.0, y as i32 + self.org.1).widgets(), |i| self.w[i].z.x);
         for _ in 0..n {
             let (a, v) = (self.bolhas.sorte.entre(0.0, 6.28), self.bolhas.sorte.entre(40.0, 190.0) * e);
             let r = self.bolhas.sorte.entre(3.5, 11.0) * e;
@@ -299,21 +309,22 @@ impl App {
     /// Única porta de entrada das preferências: compara com o que está valendo e só refaz o que mudou.
     fn muda(&mut self, mut novo: Config, grava: bool) {
         novo.pos = self.cfg.pos; novo.escala = self.cfg.escala; let v = std::mem::replace(&mut self.cfg, novo); let c = self.cfg.clone();
-        let cresce = v.ger[TAMANHO] != c.ger[TAMANHO]; if cresce { self.afere(); }
+        let cresce = v.tamanho != c.tamanho; let (outro, novas) = if cresce { self.afere() } else { ([false; N], false) };
+        let novos: [bool; N] = std::array::from_fn(|i| c.aparece(i) && !self.w[i].ligado);
         self.mira();
         let troca = v.tema != c.tema; if troca { retro::solta(); if c.w98() { self.bolhas.v.clear(); self.uniao.fixa(0.0); } }
-        let geral = troca || v.e(COR) != c.e(COR) || cresce;
+        let geral = troca || v.e(COR) != c.e(COR);
         let recuo = folga(&v) != folga(&c);       // segue a barra de cantos direto: com transição, o texto apareceria dobrado
         for i in 0..N {
-            let forma = tam(i, &v) != tam(i, &c) || cresce;
+            let forma = tam(i, &v) != tam(i, &c) || outro[i];
             if forma { self.limpa(i); self.prende(i); self.janela_no_lugar(i); }
             let estilo = match i { RELOGIO => v.e(ROSTO) != c.e(ROSTO) || v.ger[DOZE] != c.ger[DOZE] || v.ger[TRACO] != c.ger[TRACO] || v.ger[DATA] != c.ger[DATA], MUSICA => v.e(PLAYER) != c.e(PLAYER), SISTEMA => v.ger[PROC..=GRAUS] != c.ger[PROC..=GRAUS] || v.discos != c.discos, _ => false };
-            if geral || forma || estilo { self.pinta(i, true); if troca && v.w98() != c.w98() { self.w[i].mistura.fixa(1.0); } } else if recuo { self.pinta(i, false); }
+            if geral || forma || estilo { self.pinta(i, true); if troca && v.w98() != c.w98() { self.w[i].mistura.fixa(1.0); } } else if recuo || novas { self.pinta(i, false); }
             if forma || v.e(CANTOS) != c.e(CANTOS) || troca || estilo { self.recorta(i); }
             self.liga(i, c.aparece(i));
         }
-        if cresce || v.ger[DOZE] != c.ger[DOZE] || v.ger[TRACO] != c.ger[TRACO] || macio(&v) != macio(&c) { self.hora(!cresce); }
-        if cresce { self.arruma(); }
+        if outro[RELOGIO] || v.ger[DOZE] != c.ger[DOZE] || v.ger[TRACO] != c.ger[TRACO] || macio(&v) != macio(&c) { self.hora(!outro[RELOGIO]); }
+        if cresce || novos.contains(&true) { self.arruma(); for i in 0..N { if novos[i] { let w = &mut self.w[i]; w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } }      // quem aparece já nasce no lugar
         if self.precisa_fundo() && !self.ocultos { let _ = self.fundo.retoma(); }
         if troca { novidades::veste(); for i in 0..N { if self.w[i].ligado { let (x, y) = (self.w[i].x.x, self.w[i].y.x); self.jorro(x, y, 3); } } }
         if v.discos != c.discos || v.ger[PROC..=GRAUS] != c.ger[PROC..=GRAUS] { self.mede(false); }
@@ -362,7 +373,7 @@ impl App {
             for c in [oy, oy - ohy + hy, oy + ohy - hy, oy + ohy + g + hy, oy - ohy - g - hy] { if (c - py).abs() < by.0 { by = ((c - py).abs(), c); } }
         }
         let w = &mut self.w[i]; w.x.alvo = bx.1; w.y.alvo = by.1; w.x.v = a.vx; w.y.v = a.vy;
-        self.janela_no_lugar(i); self.guarda();
+        self.janela_no_lugar(i); self.assenta(std::array::from_fn(|i| self.w[i].z.alvo)); self.guarda();
     }
 }
 
@@ -374,7 +385,7 @@ fn menu(i: Option<usize>) { unsafe {
     let _ = AppendMenuW(m, MF_STRING, 1, w!("Personalizar...")); let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
     pop(w!("Tema"), sub(&(0..NT).map(|k| (10 + k, NOMES_TEMA[k], c.tema as usize == k)).collect::<Vec<_>>()));
     pop(w!("Widgets"), sub(&(0..N).map(|k| (50 + k, NOMES[k], c.aparece(k))).collect::<Vec<_>>()));
-    if let Some(i) = i { let _ = AppendMenuW(m, MF_STRING, 60 + i, &HSTRING::from(format!("Esconder {}", NOMES[i].to_lowercase()))); }
+    if let Some(i) = i { pop(w!("Tamanho"), sub(&(0..3).map(|k| (20 + k, NOMES_TAMANHO[k], c.tamanho[i] as usize == k)).collect::<Vec<_>>())); let _ = AppendMenuW(m, MF_STRING, 60 + i, &HSTRING::from(format!("Esconder {}", NOMES[i].to_lowercase()))); }
     let _ = AppendMenuW(m, MF_STRING, 71, if some { w!("Mostrar widgets") } else { w!("Esconder todos") });
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
     let nova = app().and_then(|a| a.nova.clone()); let _ = AppendMenuW(m, MF_STRING, 80, &HSTRING::from(nova.map_or("Verificar atualização...".into(), |n| format!("Atualizar para o Gota {}...", n.versao))));
@@ -390,6 +401,7 @@ fn menu(i: Option<usize>) { unsafe {
     match id {
         1 => { let _ = painel::abre(n, inicia_com_windows(None), false); return; }
         10..=19 => n.tema = (id - 10) as u8,
+        20..=22 => if let Some(i) = i { n.tamanho[i] = (id - 20) as u8; },
         50..=59 => if some { n.ger[ESCONDIDO] = 0; n.ligado = std::array::from_fn(|k| k == id - 50); } else { n.ligado[id - 50] = !n.ligado[id - 50]; },
         60..=69 => n.ligado[id - 60] = false,
         71 => n.ger[ESCONDIDO] = 1 - n.ger[ESCONDIDO],
@@ -407,10 +419,12 @@ fn menu(i: Option<usize>) { unsafe {
 const RAIO_MAX: f32 = 84.0;
 /// Quanto as quinas dos dígitos de vidro são amaciadas: acompanha o ajuste de cantos.
 fn macio(c: &Config) -> u32 { 1 + (c.f(CANTOS) * 6.0).round() as u32 }
+/// Pequeno, médio e grande.
 const TAMANHOS: [f32; 3] = [0.82, 1.0, 1.22];
-/// Escala dos widgets num monitor.
-fn escala(c: &Config, t: &tela::Tela) -> f32 { #[cfg(feature = "filme")] if let Some(e) = filme::escala() { return e; } t.widgets() * TAMANHOS[c.ger[TAMANHO] as usize] }
-fn maior_escala(c: &Config) -> f32 { tela::todas().iter().map(|t| escala(c, t)).reduce(f32::max).unwrap_or(1.0) }
+const NOMES_TAMANHO: [&str; 3] = ["Pequeno", "Médio", "Grande"];
+/// Escala de um widget num monitor.
+fn escala(c: &Config, i: usize, t: &tela::Tela) -> f32 { #[cfg(feature = "filme")] if let Some(e) = filme::escala() { return e; } t.widgets() * TAMANHOS[c.tamanho[i] as usize] }
+fn maior_escala(c: &Config) -> f32 { tela::todas().iter().flat_map(|t| (0..N).map(move |i| escala(c, i, t))).reduce(f32::max).unwrap_or(1.0) }
 /// Tamanho da textura de conteúdo, na maior escala, e da dos dígitos, na escala do relógio.
 fn texturas(e: f32, relogio: f32) -> ((u32, u32), (u32, u32)) { (((MAX[0].0 * e).round() as u32 + 4, slot(N, e)), ((MAX[0].0 * relogio).round() as u32, (MAX[0].1 * relogio).round() as u32)) }
 const PASSO_CALMO: u32 = 28;   // o relógio do Windows arredonda para ~31 ms, ou seja, ~30 quadros/s
@@ -576,16 +590,16 @@ fn main() -> Result<()> { unsafe {
     let mut area = RECT::default(); SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut area as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))?;
     let real = r; #[cfg(feature = "filme")] let (r, area) = filme::quadro(&args).map_or((r, area), |q| (q, q));
     // posições de fábrica: relógio no alto ao centro, os outros em coluna à direita
-    let (ax, ay) = ((area.left - r.left) as f32, (area.top - r.top) as f32); let (al, aa) = ((area.right - area.left) as f32, (area.bottom - area.top) as f32); let e = escala(&cfg, &tela::principal());
+    let (ax, ay) = ((area.left - r.left) as f32, (area.top - r.top) as f32); let (al, aa) = ((area.right - area.left) as f32, (area.bottom - area.top) as f32); let e = (0..N).map(|i| escala(&cfg, i, &tela::principal())).fold(0.0, f32::max);
     let t = |i: usize| tam(i, &cfg); let folga = (280.0 * e).min(al / 2.0 - 660.0 * e).max(20.0 * e); let mut col = ax + al - t(1).0 / 2.0 * e - folga; let mut y = ay + aa - 40.0 * e; let mut padrao = [(ax + al / 2.0, ay + (MAX[0].1 / 2.0 + 40.0) * e); N];
     for i in (1..N).rev() {
         if y - t(i).1 * e < ay + 20.0 * e { y = ay + aa - 40.0 * e; col -= (t(1).0 + 20.0) * e; }       // tela baixa para o zoom: outra coluna
         y -= t(i).1 * e / 2.0; padrao[i] = (col, y); y -= (t(i).1 / 2.0 + 20.0) * e;
     }
     let ps: [(f32, f32); N] = std::array::from_fn(|i| cfg.pos[i].map(|(x, y)| (x - r.left as f32, y - r.top as f32)).filter(|p| p.0 > 0.0 && p.1 > 0.0 && p.0 < (r.right - r.left) as f32 && p.1 < (r.bottom - r.top) as f32).unwrap_or(padrao[i]));
-    let zs = ps.map(|p| escala(&cfg, &tela::em(p.0 as i32 + r.left, p.1 as i32 + r.top))); let e = maior_escala(&cfg);
+    let zs: [f32; N] = std::array::from_fn(|i| escala(&cfg, i, &tela::em(ps[i].0 as i32 + r.left, ps[i].1 as i32 + r.top))); let e = maior_escala(&cfg);
     // até a 1.5 a escala não era gravada: valia o zoom do monitor principal para todos
-    let antes: [f32; N] = std::array::from_fn(|i| if cfg.pos[i].is_none() { zs[i] } else if cfg.escala[i] > 0.0 { cfg.escala[i] } else { GetDpiForSystem() as f32 / 96.0 * TAMANHOS[cfg.ger[TAMANHO] as usize] }); let mudou = (0..N).any(|i| cfg.pos[i].is_none() || (antes[i] - zs[i]).abs() > 0.005); 
+    let antes: [f32; N] = std::array::from_fn(|i| if cfg.pos[i].is_none() { zs[i] } else if cfg.escala[i] > 0.0 { cfg.escala[i] } else { GetDpiForSystem() as f32 / 96.0 * TAMANHOS[cfg.tamanho[i] as usize] }); let mudou = (0..N).any(|i| cfg.pos[i].is_none() || (antes[i] - zs[i]).abs() > 0.005); 
     // com um monitor desligado, o widget dele aparece noutro lugar, mas a posição gravada fica para quando ele voltar
     let anota = (0..N).all(|i| cfg.pos[i].is_some_and(|p| (p.0 - r.left as f32, p.1 - r.top as f32) == ps[i])) && (mudou || cfg.escala.contains(&0.0));
     let mesa = fundo::mesa().unwrap_or_default();
@@ -606,14 +620,14 @@ fn main() -> Result<()> { unsafe {
         ws.push(Widget { hwnd: h, ligado: cfg.aparece(i), x: m(p.0, 0.42, 0.78), y: m(p.1, 0.42, 0.78), escala: es, opac: op, foco: m(0.0, 0.3, 1.0), lx: m(lt, 0.42, 0.82), ly: m(at, 0.42, 0.82), mistura: m(1.0, 0.45, 1.0), ex: m(1.0, 0.34, 0.5), ey: m(1.0, 0.34, 0.5), z: m(z, 0.42, 0.9), tela: tela::id(p.0 as i32 + r.left, p.1 as i32 + r.top) });
     }
     let mus = if demo() { *musica::ESTADO.lock().unwrap() = Some(musica_demo()); std::sync::mpsc::channel().0 } else { musica::inicia(msg) }; let (t, velho) = (cfg.vista() as u8 as f32, cfg.w98() as u8 as f32);
-    let a = Box::leak(Box::new(App { camada, mesa, #[cfg(feature = "filme")] filme: filme::novo(&args), gpu, fundo, w: ws, bolhas: Bolhas::nova(GetTickCount()), e, org: (r.left, r.top), tema: Mola::nova(t, 0.55, 1.0), retro: Mola::nova(velho, 0.45, 1.0), uniao: Mola::nova(0.0, 0.55, 0.9),
+    let a = Box::leak(Box::new(App { camada, mesa, #[cfg(feature = "filme")] filme: filme::novo(&args), gpu, fundo, w: ws, bolhas: Bolhas::nova(GetTickCount()), e, org: (r.left, r.top), casa: ps, juntos: [[false; N]; N], tema: Mola::nova(t, 0.55, 1.0), retro: Mola::nova(velho, 0.45, 1.0), uniao: Mola::nova(0.0, 0.55, 0.9),
         luz: (Mola::nova(-0.55, 0.5, 1.0), Mola::nova(-0.83, 0.5, 1.0)), fosco: Mola::nova(cfg.f(DESFOQUE), 0.3, 1.0), est: [Mola::nova(0.0, 0.3, 1.0); 8], sdf_mix: Mola::nova(1.0, 0.7, 1.0), arrasto: None, sobre: None, ocultos: false,
         ini: Instant::now(), ult: Instant::now(), minuto: agora().wMinute, dia: agora().wDay, sis: if demo() { sis_demo() } else { Sis::default() }, sens: sensores::inicia(msg), mus, msg, taskbar: RegisterWindowMessageW(w!("TaskbarCreated")), sujo: true, tiques: 0, sempre: std::env::var_os("GOTA_SEMPRE").is_some() || arg("--foto").is_some(), nova: None, busca: Instant::now() + std::time::Duration::from_secs(if std::env::var_os("GOTA_ORIGEM").is_some() { 2 } else { 25 }), mudo: foto.is_some(), fixo: false, log: std::env::var_os("GOTA_LOG").is_some(), conta: (0, 0),
         calmo: PASSO_CALMO, amostras: 12.0, lentos: 0, sem_ambiente: false, na_bateria: false, andava: false, cfg }));
     APP = a; let a = app().unwrap(); a.mira(); for m in &mut a.est { m.fixa(m.alvo); }
     a.mede(false); a.hora(false);
     for i in 0..N { a.pinta(i, false); a.recorta(i); if a.w[i].ligado && foto.is_none() { let _ = ShowWindow(a.w[i].hwnd, SW_SHOWNOACTIVATE); }  }
-    if mudou { a.arruma(); for w in &mut a.w { w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } if anota && foto.is_none() { a.guarda(); }      // o zoom mudou desde a última vez
+    a.assenta(antes); if mudou { a.arruma(); for w in &mut a.w { w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } if anota && foto.is_none() { a.guarda(); }      // o zoom mudou desde a última vez
     a.energia(); if foto.is_none() { novidades::faxina(); if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--atualizado=")) { novidades::mostra_aviso(novidades::log(Some(v)), false); } }
     if foto.is_none() { let _ = ShowWindow(camada, SW_SHOWNOACTIVATE); } a.encaixa();
     let mut nid = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: msg, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_BANDEJA, hIcon: icone(), ..Default::default() };

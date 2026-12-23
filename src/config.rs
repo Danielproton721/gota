@@ -29,23 +29,24 @@ const ESTILO: [Opcao; NE] = [("cantos", 100, [40, 11, 0]), ("desfoque", 100, [42
 
 // valem para todos os temas
 pub const BOLHAS: usize = 0;    // 0 = sempre, 1 = só ao tocar, 2 = nunca
-pub const TAMANHO: usize = 1;
-pub const DOZE: usize = 2;      // relógio de 12 horas
-pub const TRACO: usize = 3;     // 0 = fino, 1 = médio, 2 = grosso
-pub const DATA: usize = 4;
-pub const ESCONDIDO: usize = 5; // esconde tudo sem perder a escolha de cada um
-pub const AVISOS: usize = 6;   // avisar quando houver versão nova
+pub const DOZE: usize = 1;      // relógio de 12 horas
+pub const TRACO: usize = 2;     // 0 = fino, 1 = médio, 2 = grosso
+pub const DATA: usize = 3;
+pub const ESCONDIDO: usize = 4; // esconde tudo sem perder a escolha de cada um
+pub const AVISOS: usize = 5;   // avisar quando houver versão nova
 // o que o widget de desempenho mostra
-pub const PROC: usize = 7;
-pub const VIDEO: usize = 8;
-pub const MEMO: usize = 9;
-pub const GRAUS: usize = 10;    // temperaturas
-pub const NG: usize = 11;
-const GERAL: [Opcao; NG] = [("bolhas", 2, [0; NT]), ("tamanho", 2, [1; NT]), ("doze_horas", 1, [0; NT]), ("traco", 2, [2; NT]), ("data", 1, [1; NT]), ("escondido", 1, [0; NT]), ("avisos", 1, [1; NT]),
+pub const PROC: usize = 6;
+pub const VIDEO: usize = 7;
+pub const MEMO: usize = 8;
+pub const GRAUS: usize = 9;    // temperaturas
+pub const NG: usize = 10;
+const GERAL: [Opcao; NG] = [("bolhas", 2, [0; NT]), ("doze_horas", 1, [0; NT]), ("traco", 2, [2; NT]), ("data", 1, [1; NT]), ("escondido", 1, [0; NT]), ("avisos", 1, [1; NT]),
     ("processador", 1, [1; NT]), ("placa_de_video", 1, [1; NT]), ("memoria", 1, [1; NT]), ("temperaturas", 1, [1; NT])];
 
 #[derive(Clone, PartialEq)]
 pub struct Config { pub tema: u8, pub est: [[u8; NE]; NT], pub ger: [u8; NG], pub pos: [Option<(f32, f32)>; N],
+    /// Pequeno, médio ou grande (0 a 2), um por widget.
+    pub tamanho: [u8; N],
     /// Escala em que cada posição foi gravada: se o zoom mudou desde então, os vizinhos se reacomodam.
     pub escala: [f32; N], pub ligado: [bool; N],
     /// Versão que o usuário escolheu pular.
@@ -59,7 +60,7 @@ fn arquivo() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_
 
 impl Config {
     pub fn padrao() -> Self {
-        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], escala: [0.0; N], ligado: [true; N], pula: String::new(), discos: 1 << (crate::sensores::principal() - b'A') }
+        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], tamanho: [1; N], escala: [0.0; N], ligado: [true; N], pula: String::new(), discos: 1 << (crate::sensores::principal() - b'A') }
     }
     /// Ajuste de aparência do tema em uso.
     pub fn e(&self, i: usize) -> u8 { self.est[self.tema as usize][i] }
@@ -72,7 +73,7 @@ impl Config {
     pub fn disco(&self) -> bool { self.e(ROSTO) == 2 && !self.w98() }
     pub fn aparece(&self, i: usize) -> bool { self.ligado[i] && self.ger[ESCONDIDO] == 0 }
     /// Aparência do tema atual de volta ao original; posições e widgets ligados ficam.
-    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.tema as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [TAMANHO, ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS] { self.ger[i] = g[i]; } }
+    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.tema as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS] { self.ger[i] = g[i]; } }
 
     pub fn le() -> Self { let mut c = Self::padrao(); c.aplica(&std::fs::read_to_string(arquivo()).unwrap_or_default()); c }
     pub fn aplica(&mut self, texto: &str) {
@@ -86,6 +87,9 @@ impl Config {
             else if let Some((t, n)) = k.split_once('.') {
                 if let (Some(t), Some(i)) = (TEMAS.iter().position(|x| *x == t), ESTILO.iter().position(|o| o.0 == n)) { num(&ESTILO[i], &mut self.est[t][i]); }
             }
+            // até a 1.6 havia um tamanho só, que valia para todos
+            else if k == "tamanho" { if let Some(t) = v.parse::<u8>().ok().filter(|t| *t < 3) { self.tamanho = [t; N]; } }
+            else if let Some(i) = k.strip_prefix("tamanho").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) { if let Some(t) = v.parse::<u8>().ok().filter(|t| *t < 3) { self.tamanho[i] = t; } }
             else if let Some(i) = k.strip_prefix("escala").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) { if let Some(e) = v.parse::<f32>().ok().filter(|e| (0.3..10.0).contains(e)) { self.escala[i] = e; } }
             else if let Some(i) = k.strip_prefix("widget").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) {
                 let p: Vec<&str> = v.split(',').collect();
@@ -99,7 +103,7 @@ impl Config {
         s += &format!("discos={}\n", (0..26u8).filter(|i| self.discos >> i & 1 == 1).map(|i| (b'A' + i) as char).collect::<String>());
         if !self.pula.is_empty() { s += &format!("pula={}\n", self.pula); }
         for t in 0..NT { for (o, v) in ESTILO.iter().zip(&self.est[t]) { s += &format!("{}.{}={v}\n", TEMAS[t], o.0); } }
-        for i in 0..N { if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } if self.escala[i] > 0.0 { s += &format!("escala{i}={:.3}\n", self.escala[i]); } }
+        for i in 0..N { s += &format!("tamanho{i}={}\n", self.tamanho[i]); if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } if self.escala[i] > 0.0 { s += &format!("escala{i}={:.3}\n", self.escala[i]); } }
         s
     }
     pub fn grava(&self) { let _ = std::fs::write(arquivo(), self.texto()); }

@@ -1,3 +1,9 @@
+[1.7.0]
+- Cada widget com o seu tamanho: pequeno, médio ou grande
+- Escolha na aba Widgets do painel ou com o botão direito no widget
+- Quando um cresce, os vizinhos abrem espaço; quando encolhe, eles voltam
+- Corrigido: um widget escondido podia reaparecer em cima de outro
+
 [1.6.0]
 - O painel abre no monitor em que você clicou
 - Monitores com zoom diferente: cada widget fica do tamanho certo onde está

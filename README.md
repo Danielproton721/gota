@@ -79,7 +79,7 @@ Uso do processador, da placa de vídeo e da memória, temperaturas e os discos q
   <tr>
     <td width="25%"><img src="docs/painel-vidro.webp" alt="Aba Vidro: cantos, desfoque, opacidade, refração e prisma"></td>
     <td width="25%"><img src="docs/painel-estilos.webp" alt="Aba Estilos: formatos do relógio e do player"></td>
-    <td width="25%"><img src="docs/painel-widgets.webp" alt="Aba Widgets: quais aparecem na tela"></td>
+    <td width="25%"><img src="docs/painel-widgets.webp" alt="Aba Widgets: quais aparecem na tela e o tamanho de cada um"></td>
     <td width="25%"><img src="docs/painel-desempenho.webp" alt="Aba Desempenho: medidas, temperaturas e discos"></td>
   </tr>
 </table>
@@ -89,7 +89,7 @@ Uso do processador, da placa de vídeo e da memória, temperaturas e os discos q
 - **Vidro de verdade.** A refração segue a lei de Snell e funciona sobre qualquer papel de parede, inclusive os animados do Wallpaper Engine.
 - **Widgets que se fundem.** Chegue um perto do outro e eles se juntam como gotas. Ao soltar, cada um encaixa no alinhamento do vizinho.
 - **Música do que já está tocando.** Mostra e controla qualquer player que use os controles de mídia do Windows, como Spotify e navegador.
-- **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra, bolhas e tamanho. Cada tema guarda os próprios ajustes, e o painel, o menu e os avisos mudam de cara junto.
+- **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra e bolhas, mais o tamanho de cada widget: pequeno, médio ou grande. Cada tema guarda os próprios ajustes, e o painel, o menu e os avisos mudam de cara junto.
 - **Certo em cada monitor.** Cada widget segue o zoom do monitor em que está e o tamanho de texto escolhido no Windows. O painel abre na tela em que você clicou.
 - **Leve.** Menos de 1% do processador e cerca de 50 MB de memória, medidos num Ryzen 5 2400G com RTX 3050. Se uma janela cobre os widgets, ele para de desenhar.
 - **Um arquivo só.** O instalador tem 1 MB, não pede administrador e sai por Configurações > Aplicativos.

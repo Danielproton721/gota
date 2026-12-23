@@ -94,6 +94,8 @@ impl Pele {
             else { placa_aero(p, x, y, l + if i + 1 < nomes.len() { 1.0 } else { 0.0 }, h, 3.0, 0.0, k); self.escreve(p, n, x + l / 2.0, y + h / 2.0 + 4.8, 13.5, if k > 0.5 { Semi } else { Normal }, Meio, self.texto(), l - 8.0); }
         }
     }
+    /// Enfraquece uma área do painel, para o controle de algo que está desligado.
+    pub fn apaga(&self, p: &mut Pincel, x: f32, y: f32, l: f32, a: f32, k: f32) { let k = 0.55 * k.clamp(0.0, 1.0); if self.preta() { p.barra(x, y, l, a, a / 2.0, rgb(0x121213, k)); } else { p.barra(x, y + 3.0, l, a - 6.0, 3.0, rgb(0xffffff, k)); } }
     /// Botão que fica apertado (98). Devolve quanto o conteúdo afunda.
     fn tecla(&self, p: &mut Pincel, q: [f32; 4], baixa: bool) -> f32 { retro::botao(p, q, baixa); if !baixa { return 0.0; } let r = retro::r(p, q[0], q[1], q[2], q[3]); let u = 2 * (p.e.round() as i32).max(1); xadrez(p, [r[0] + u, r[1] + u, r[2] - u, r[3] - u]); 1.0 }
     pub fn abas(&self, p: &mut Pincel, nomes: &[&str], x: f32, l: f32, pos: f32) {
