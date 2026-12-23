@@ -13,6 +13,7 @@ cbuffer Cena : register(b0) {
     float4 extra;           // amostras do espectro (cai em GPU fraca); refração; prisma; opacidade
     float4 forma;           // relógio: disco, placa; luz na borda; sombra
     float4 retro;           // Windows 98: quanto já entrou (0..1), tamanho do ponto, entrando (1) ou saindo (0), na troca
+    float4 anelA, anelB, anelC; // anel do Claude: centro (-1..1) e meio tamanho; cheio, girando, chamando, raio; meia espessura, widget (-1 = nenhum), giro no 98
     float4 W[MAX_W * 4];    // [0] cx,cy,hx,hy  [1] raio,tipo,mistura,opacidade  [2] atlas uv  [3] foco,raio da placa do relógio,bisel,clarear
     float4 B[MAX_B];        // x,y,raio,brilho
 };
@@ -263,6 +264,33 @@ float3 vista(float2 p, Campo c, float2 L) {
 static const float PONTOS[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 float trama(float2 p) { uint2 q = (uint2)(p / retro.y) % 4; return (PONTOS[q.y * 4 + q.x] + .5) / 16; }
 
+// ---------- anel do Claude ----------
+// `q` é o ponto no widget (-1..1) e `px` o tamanho de um pixel nas unidades dele. Devolve cor pré-multiplicada.
+float4 anelClaude(float2 q, float px, float tema) {
+    float2 u = (q - anelA.xy) * anelA.zw; float R = anelB.w, H = anelC.x, r = length(u);
+    if (r > R + H + 14) return 0;
+    const float V = 6.2831853; float a = frac(atan2(u.x, -u.y) / V + 1), d = abs(r - R) - H;
+    float3 verde = lerp(float3(.19, .82, .35), float3(.61, .91, .29), tema), claro = lerp(verde, 1, .40);
+    float cob = saturate(.5 - d / px), pulso = anelB.z * (.5 + .5 * sin(tela.z * 3.4));
+    float4 o = float4(1, 1, 1, 1) * cob * .20;                                             // trilho
+    o = lerp(o, float4(verde, 1) * cob, .75 * pulso);
+    float h = anelB.x * V, da = a <= anelB.x ? d : min(length(u - float2(0, -R)), length(u - float2(sin(h), -cos(h)) * R)) - H;
+    o = lerp(o, float4(verde, 1), anelB.x > .004 ? saturate(.5 - da / px) : 0);            // quanto do contexto está cheio
+    // cometa: cabeça redonda e cauda que some atrás dela
+    float g = frac(tela.z * .52), atras = frac(g - a); float2 c = float2(sin(g * V), -cos(g * V)) * R; float dc = length(u - c);
+    float cauda = pow(saturate(1 - atras / .42), 1.8) * cob, ponta = saturate(.5 - (dc - H) / px);
+    o = lerp(o, float4(lerp(verde, claro, max(pow(cauda, 4), ponta)), 1), max(cauda * .95, ponta) * anelB.y);
+    float luzinha = (exp(-max(dc - H, 0) / 4.5) * .42 * anelB.y + exp(-max(d, 0) / 4.5) * .34 * pulso) * (1 - o.a);
+    return o + float4(verde, 1) * luzinha;
+}
+// No 98: dezesseis luzes duras, em pontos do tamanho dos da tela; trabalhando, três delas correm.
+float4 anel98(float2 q) {
+    float2 u = (q - anelA.xy) * anelA.zw; float r = length(u); if (abs(r - anelB.w) > anelC.x) return 0;
+    float a = frac(atan2(u.x, -u.y) / 6.2831853 + 1) * 16, i = floor(a); if (abs(frac(a) - .5) * r * .3927 > r * .19635 - 1.5) return 0;
+    float atras = (anelC.z - i + 32) % 16; bool corre = anelB.y > .5 && atras < 3, pisca = anelB.z > .5 && anelC.z % 8 < 4;
+    return float4(corre ? float3(.62, 1, .62) : pisca || i < round(anelB.x * 16) ? float3(0, .88, 0) : float3(0, .22, 0), 1);
+}
+
 float4 ps(float4 sp : SV_Position) : SV_Target {
     float2 p = sp.xy; float e = luz.z, tema = tela.w;
     Campo c = campo(p);
@@ -310,6 +338,11 @@ float4 ps(float4 sp : SV_Position) : SV_Target {
         r.rgb *= 1 - som; r.a = r.a * (1 - som) + som;
         o *= b.w;
         r = r * (1 - o.a) + o;
+        [branch] if (i == (int)anelC.y) {
+            float2 bloco = retro.y * .5;       // no 98 cada ponto do desenho ocupa um quadradinho inteiro
+            float4 n = (velho ? anel98(((floor((p - a.xy + a.zw) / bloco) + .5) * bloco - a.zw) / a.zw) : anelClaude(q, anelA.z / a.z, tema)) * b.w;
+            r = r * (1 - n.a) + n;
+        }
     }
     return r;
 }

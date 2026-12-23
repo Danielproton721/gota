@@ -15,6 +15,13 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
   - *Desempenho*: processador, placa de vídeo, memória RAM, temperaturas e quais discos aparecem (até seis).
   - No rodapé ficam a versão instalada e o botão *Verificar atualização*, que vira *Atualizar para a x.y.z* quando há versão nova. *Relatar bug* abre um formulário no site.
 
+**Claude.** O widget lê três coisas da pasta do Claude Code (`%USERPROFILE%\.claude` ou `CLAUDE_CONFIG_DIR`), uma vez por segundo e só quando está à vista:
+o estado de cada sessão aberta, em `sessions`; os números de uso no fim de cada conversa, em `projects`; e o último limite do plano que o próprio
+Claude Code guardou, em `.claude.json`. O limite some depois de uma hora ou quando a janela dele vence, para não mostrar número velho.
+A porcentagem é a do ponto em que o Claude Code resume a conversa (400 mil tokens nos modelos atuais, ou o que estiver em `modelSettings`).
+Os tokens de hoje somam entrada, escrita de cache e saída de todas as conversas; a releitura do cache fica de fora.
+O texto das conversas não é guardado nem enviado, e as credenciais nunca são abertas.
+
 **Temperaturas.** A da placa de vídeo vem do próprio Windows e vale para NVIDIA, AMD e Intel. A do processador o Windows não entrega
 a programas comuns: o Gota a lê do Core Temp ou do MSI Afterburner quando um deles está aberto, ou da zona térmica da placa-mãe,
 comum em notebooks. Sem nenhuma das três, o anel mostra só o uso. Instalar um driver próprio resolveria, mas exigiria
@@ -63,6 +70,7 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 | `src/tela.rs` | monitores, zoom de cada um e tamanho do texto do Windows |
 | `src/fisica.rs` | molas e bolhas |
 | `src/sensores.rs` | uso, temperaturas e discos, numa tarefa separada |
+| `src/claude.rs` | estado, contexto, tokens e limite do Claude Code, numa tarefa separada |
 | `src/widgets.rs` | o conteúdo e os estilos de cada widget |
 | `src/config.rs` | todas as opções, com os padrões de cada tema |
 | `src/painel.rs` | painel de personalização |
@@ -81,6 +89,7 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 - `--ajuste "liquid.cantos=80;bolhas=2"` muda opções só naquela execução; `--demo` usa dados de exemplo; `--fundo arq.raw` troca o papel de parede.
 - `--ensaio "painel|toque:x0,y0,x1,y1"` clica no painel fora da tela; `--fotos-painel` e `--fotos-instalador <pasta>` gravam as telas.
 - `gota.exe --sensores` escreve no terminal o que o PC entrega: uso, temperaturas e discos.
+- `gota.exe --claude` escreve no terminal o que o widget do Claude lê, e quanto tempo leva.
 - `GOTA_LOG=1` mostra os quadros por segundo; `GOTA_SEMPRE=1` desliga a pausa automática, para medir.
 
 ## Referências

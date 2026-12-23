@@ -1,5 +1,5 @@
 //! Preferências em texto simples (gota.cfg), ao lado do executável. Cada tema guarda os próprios ajustes de aparência.
-use crate::widgets::N;
+use crate::widgets::{CLAUDE, N};
 use std::path::PathBuf;
 
 /// Uma opção numérica: nome no arquivo, valor máximo e padrão em cada tema.
@@ -60,7 +60,7 @@ fn arquivo() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_
 
 impl Config {
     pub fn padrao() -> Self {
-        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], tamanho: [1; N], escala: [0.0; N], ligado: [true; N], pula: String::new(), discos: 0 }
+        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], tamanho: [1; N], escala: [0.0; N], ligado: std::array::from_fn(|i| i != CLAUDE || crate::claude::existe()), pula: String::new(), discos: 0 }
     }
     /// Ajuste de aparência do tema em uso.
     pub fn e(&self, i: usize) -> u8 { self.est[self.tema as usize][i] }

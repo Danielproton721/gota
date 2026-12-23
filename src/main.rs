@@ -2,7 +2,7 @@
 //! Gota: widgets de vidro na área de trabalho. Uma camada transparente desenha tudo na GPU;
 //! cada widget tem uma janelinha invisível só para receber o mouse.
 #[cfg(feature = "filme")] mod filme;
-mod novidades; mod sensores; mod tela; mod config; mod fisica; mod fundo; mod gpu; mod instalador; mod musica; mod painel; mod pele; mod pincel; mod retro; mod ui; mod widgets;
+mod claude; mod novidades; mod sensores; mod tela; mod config; mod fisica; mod fundo; mod gpu; mod instalador; mod musica; mod painel; mod pele; mod pincel; mod retro; mod ui; mod widgets;
 
 use config::*;
 use fisica::{projeta, Bolhas, Mola};
@@ -41,6 +41,8 @@ struct App {
     /// Entre os dois vidros; `retro` é quanto do Windows 98 já entrou.
     tema: Mola, retro: Mola, uniao: Mola, luz: (Mola, Mola), fosco: Mola, sdf_mix: Mola, arrasto: Option<Arrasto>, sobre: Option<usize>, ocultos: bool,
     ini: Instant, ult: Instant, minuto: u16, dia: u16, sis: Sis, sens: std::sync::mpsc::Sender<sensores::Pedido>, mus: std::sync::mpsc::Sender<musica::Cmd>,
+    /// O que o Claude está fazendo, e o anel dele: contexto cheio, girando (trabalha) e pulsando (espera a pessoa). `volta` é o passo do giro no 98.
+    cl: claude::Leitura, clt: std::sync::mpsc::Sender<()>, anel: [Mola; 3], volta: u32,
     msg: HWND, taskbar: u32, sujo: bool, tiques: u32,
     /// Só para medir desempenho: GOTA_SEMPRE=1 desliga a pausa automática.
     /// `mudo`: conferência sem mostrar nada na tela nem gravar preferências.
@@ -92,7 +94,7 @@ impl App {
         for (w, c) in self.w.iter_mut().zip(self.casa) { w.x.alvo = c.0; w.y.alvo = c.1; }
         // quem está mais perto de um canto da tela fica; os outros se afastam dele
         let canto = |i: usize| { let (x, y) = (self.w[i].x.alvo, self.w[i].y.alvo); let (x0, x1, y0, y1) = self.limites(i, x, y); (x - x0).min(x1 - x).max(0.0).hypot((y - y0).min(y1 - y).max(0.0)) };
-        let mut ordem: Vec<(f32, usize)> = (0..N).filter(|i| self.cfg.ligado[*i]).map(|i| (canto(i), i)).collect(); ordem.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut ordem: Vec<(f32, usize)> = (0..N).filter(|i| self.cfg.ligado[*i]).map(|i| (if self.cfg.pos[i].is_none() { 1e6 } else { 0.0 } + canto(i), i)).collect(); ordem.sort_by(|a, b| a.0.total_cmp(&b.0));      // quem acabou de chegar não tira ninguém do lugar
         let mut postos: Vec<(f32, f32, f32, f32, usize)> = vec![]; let juntos = self.juntos;
         for (_, i) in ordem {
             self.prende(i); let (x, y) = (self.w[i].x.alvo, self.w[i].y.alvo); let (hx, hy) = self.meia(i); let (x0, x1, y0, y1) = self.limites(i, x, y); let g = 20.0 * self.w[i].z.alvo;
@@ -118,6 +120,8 @@ impl App {
             RELOGIO if velho => retro::relogio(&mut p, &t, c, false),
             CALENDARIO if velho => retro::calendario(&mut p, &t, c),
             SISTEMA if velho => retro::sistema(&mut p, &self.sis, c),
+            CLAUDE if velho => retro::claude(&mut p, &self.cl, c),
+            CLAUDE => widgets::claude(&mut p, &self.cl, c),
             RELOGIO => relogio(&mut p, &t, c),
             CALENDARIO => calendario(&mut p, &t, c.vista()),
             SISTEMA => sistema(&mut p, &self.sis, c),
@@ -158,6 +162,7 @@ impl App {
         if self.tiques % 2 == 0 && (painel::aberto() || self.w[SISTEMA].ligado && !self.ocultos) { self.mede(painel::aberto()); }
         if self.ocultos { return; }
         if self.precisa_fundo() { let _ = self.fundo.retoma(); } else { self.fundo.pausa(); }
+        if self.w[CLAUDE].ligado && !demo() { let _ = self.clt.send(()); }
         let t = agora();
         if t.wMinute != self.minuto {
             let vidro = self.cfg.digitos(); self.minuto = t.wMinute; if self.w[RELOGIO].ligado { if vidro { self.hora(true); } self.pinta(RELOGIO, false); }
@@ -176,7 +181,7 @@ impl App {
         let mut p = SYSTEM_POWER_STATUS::default(); let _ = GetSystemPowerStatus(&mut p); let mut anima = BOOL(1);
         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut anima as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
         self.na_bateria = p.ACLineStatus == 0; let poupando = p.SystemStatusFlag == 1;
-        self.sem_ambiente = poupando || !anima.as_bool();
+        self.sem_ambiente = poupando || !anima.as_bool(); self.aponta();
         self.calmo = if poupando { 90 } else if self.na_bateria || self.gpu.fraca { 45 } else { PASSO_CALMO };
         self.amostras = self.amostras.min(if self.na_bateria || self.gpu.fraca { 7.0 } else { 12.0 });
     } }
@@ -191,6 +196,12 @@ impl App {
         let Some(s) = sensores::estado() else { return }; let muda = s.visivel() != self.sis.visivel(); self.sis = s;
         if muda { self.pinta(SISTEMA, false); } painel::acorda();
     }
+    fn do_claude(&mut self) { let Some(l) = claude::estado() else { return }; let anima = l.titulo != self.cl.titulo && !self.cl.titulo.is_empty(); self.cl = l; self.aponta(); self.pinta(CLAUDE, anima); }
+    /// Leva o anel do Claude ao estado atual; com as animações do Windows desligadas ele fica parado.
+    fn aponta(&mut self) { let m = self.cl.modo; let anda = !self.sem_ambiente; for (m, a) in self.anel.iter_mut().zip([self.cl.frac.unwrap_or(0.0).min(1.0), (anda && m == claude::Modo::Trabalha) as u8 as f32, (anda && m == claude::Modo::Espera) as u8 as f32]) { m.alvo = a; } }
+    /// O anel está girando ou pulsando? No 98 ele anda aos pulos, oito por segundo, e só esses quadros contam.
+    fn gira(&self) -> bool { self.w[CLAUDE].ligado && (self.anel[1].x > 0.01 || self.anel[2].x > 0.01) }
+    fn passo98(&self) -> u32 { (self.tempo() * 8.0) as u32 }
 
     /// Se janelas cobrem todos os widgets, para tudo: captura, desenho e bolhas.
     fn ve_se_aparece(&mut self) {
@@ -231,7 +242,7 @@ impl App {
     fn tempo(&self) -> f32 { #[cfg(feature = "filme")] if let Some(f) = &self.filme { return f.t; } self.ini.elapsed().as_secs_f32() }
     fn animando(&self) -> bool {
         let p = |m: &Mola| !m.parada();
-        self.arrasto.is_some() || p(&self.tema) || p(&self.retro) || p(&self.uniao) || p(&self.luz.0) || p(&self.luz.1) || p(&self.fosco) || p(&self.sdf_mix) || self.est.iter().any(p)
+        self.arrasto.is_some() || p(&self.tema) || p(&self.retro) || p(&self.uniao) || p(&self.luz.0) || p(&self.luz.1) || p(&self.fosco) || p(&self.sdf_mix) || self.est.iter().any(p) || self.w[CLAUDE].ligado && self.anel.iter().any(p)
             || self.w.iter().any(|w| p(&w.x) || p(&w.y) || p(&w.escala) || p(&w.opac) || p(&w.foco) || p(&w.lx) || p(&w.ly) || p(&w.mistura) || p(&w.ex) || p(&w.ey) || p(&w.z))
     }
     fn passo(&mut self) {
@@ -242,7 +253,7 @@ impl App {
             let (vx, vy) = (a.vx.abs() / 7000.0, a.vy.abs() / 7000.0); let w = &mut self.w[a.i];
             w.ex.alvo = (1.0 + vx.min(0.16) - vy.min(0.16) * 0.6).max(0.8); w.ey.alvo = (1.0 + vy.min(0.16) - vx.min(0.16) * 0.6).max(0.8);
         }
-        for m in [&mut self.tema, &mut self.retro, &mut self.uniao, &mut self.luz.0, &mut self.luz.1, &mut self.fosco, &mut self.sdf_mix].into_iter().chain(&mut self.est) { m.passo(dt); }
+        for m in [&mut self.tema, &mut self.retro, &mut self.uniao, &mut self.luz.0, &mut self.luz.1, &mut self.fosco, &mut self.sdf_mix].into_iter().chain(&mut self.est).chain(&mut self.anel) { m.passo(dt); }
         for w in &mut self.w { for m in [&mut w.x, &mut w.y, &mut w.escala, &mut w.opac, &mut w.foco, &mut w.lx, &mut w.ly, &mut w.mistura, &mut w.ex, &mut w.ey, &mut w.z] { m.passo(dt); } }
         if self.ambiente() {
             let cx: Vec<_> = self.w.iter().enumerate().filter(|(_, w)| w.ligado).map(|(i, w)| { let m = self.meia(i); (w.x.x, w.y.x, if i == RELOGIO && self.cfg.disco() { m.0 * 0.8 } else { m.0 }, m.1, w.z.x) }).collect();
@@ -251,13 +262,18 @@ impl App {
         self.bolhas.passo(dt);
     }
 
+    /// O anel do Claude do jeito que o shader espera: centro e tamanho contados do meio do widget.
+    fn do_anel(&self) -> [[f32; 4]; 3] {
+        let c = &self.cfg; let (l, a) = tam(CLAUDE, c); let k = folga(c); let [x, y, r, h] = anel_claude(c); let v = |i: usize| self.anel[i].x.clamp(0.0, 1.0); let (mx, my) = (l / 2.0, a / 2.0);
+        [[(x / mx - 1.0) * k, (y / my - 1.0) * k, mx / k, my / k], [v(0), v(1), v(2), r], [h, if self.w[CLAUDE].opac.x > 0.01 { CLAUDE as f32 } else { -1.0 }, (self.passo98() % 16) as f32, 0.0]]
+    }
     fn desenha(&mut self, sinc: bool) {
         self.sujo = false;
         if !self.gpu.tem_fundo() || self.ocultos { return; }
         let t = self.tema.x.clamp(0.0, 1.0); let g: [f32; 8] = std::array::from_fn(|i| self.est[i].x.clamp(0.0, 1.0)); let digitos = (1.0 - g[5]) * (1.0 - g[6]);
         let mut c = Cena { tela: [self.gpu.w as f32, self.gpu.h as f32, self.tempo() % 3600.0, t], geral: [N as f32, 0.0, self.uniao.x.max(0.0), 0.0],      // o que depende da escala é preenchido por região
             luz: [self.luz.0.x, self.luz.1.x, 1.0, self.fosco.x], extra: [self.amostras, g[0], g[1], g[2]], forma: [g[5], g[6], g[3], g[4]],
-            retro: [self.retro.x.clamp(0.0, 1.0), 2.0, self.cfg.w98() as u8 as f32, !self.retro.parada() as u8 as f32], w: [[0.0; 4]; MAX_W * 4], b: [[0.0; 4]; gpu::MAX_B] };
+            retro: [self.retro.x.clamp(0.0, 1.0), 2.0, self.cfg.w98() as u8 as f32, !self.retro.parada() as u8 as f32], anel: self.do_anel(), w: [[0.0; 4]; MAX_W * 4], b: [[0.0; 4]; gpu::MAX_B] };
         let mut regs: Vec<RECT> = vec![];
         for i in 0..N {
             let w = &self.w[i]; let (e, pronto) = (w.z.x, w.z.alvo); let (mut hx, mut hy) = (w.lx.x * e / 2.0, w.ly.x * e / 2.0); let (mut sx, mut sy) = (w.escala.x * w.ex.x, w.escala.x * w.ey.x); let (mut x, mut y) = (w.x.x, w.y.x);
@@ -525,6 +541,7 @@ unsafe extern "system" fn proc_msg(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
         musica::WM_MUSICA => { a.pinta(MUSICA, true); LRESULT(0) }
         WM_OLA => { let _ = painel::abre(a.cfg.clone(), inicia_com_windows(None), false); LRESULT(0) }      // abriram o Gota de novo
         sensores::WM_SIS => { a.leitura(); LRESULT(0) }
+        claude::WM_CLAUDE => { a.do_claude(); LRESULT(0) }
         novidades::WM_NOVA => { a.novidade(wp.0 == 1); LRESULT(0) }
         WM_REVE => { a.encaixa(); a.ve_se_aparece(); LRESULT(0) }
         WM_BANDEJA => { match l.0 as u32 { WM_RBUTTONUP => menu(None), WM_LBUTTONUP => { let _ = painel::abre(a.cfg.clone(), inicia_com_windows(None), false); } _ => {} } LRESULT(0) }
@@ -547,8 +564,8 @@ fn quadro(a: &mut App) -> bool {
     if !a.animando() && !a.sujo && a.ult.elapsed().as_millis() < a.calmo as u128 { return false; }
     let novo = a.fundo.quadro_novo(); let chegou = novo.is_some() && a.precisa_fundo(); a.conta.0 += chegou as u32;
     if let Some(t) = novo.filter(|_| !a.fixo) { let _ = a.gpu.fundo(&t); }
-    let anda = a.animando(); let bolhas = !a.bolhas.v.is_empty() || a.ambiente();
-    if anda || chegou || a.sujo || bolhas { if anda && a.andava { a.vigia(a.ult.elapsed().as_secs_f32()); } a.andava = anda; a.passo(); a.desenha(anda); a.conta.1 += 1; }
+    let anda = a.animando(); let bolhas = !a.bolhas.v.is_empty() || a.ambiente(); let volta = a.gira() && (!a.cfg.w98() || a.passo98() != a.volta); if volta { a.volta = a.passo98(); }
+    if anda || chegou || a.sujo || bolhas || volta { if anda && a.andava { a.vigia(a.ult.elapsed().as_secs_f32()); } a.andava = anda; a.passo(); a.desenha(anda); a.conta.1 += 1; }
     anda
 }
 
@@ -566,6 +583,7 @@ fn main() -> Result<()> { unsafe {
     let args: Vec<String> = std::env::args().collect(); let arg = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
     let foto = arg("--foto"); #[cfg(feature = "filme")] let foto = foto.or(arg("--filme"));
     if args.iter().any(|a| a == "--sensores") { sensores::mostra(); return Ok(()); }
+    if args.iter().any(|a| a == "--claude") { claude::mostra(); return Ok(()); }
     if let Some(p) = arg("--fotos-instalador") { instalador::fotos(&p); novidades::fotos(&p); return Ok(()); }
     if args.iter().any(|a| a == "--instalar-silencioso" || a == "--desinstalar-silencioso") {
         let r = if args.iter().any(|a| a == "--instalar-silencioso") { instalador::instala(&instalador::Escolhas { tema: tema_de(&arg("--tema").unwrap_or_default()), auto: args.iter().any(|a| a == "--auto"), mesa: args.iter().any(|a| a == "--mesa") }) } else { instalador::desinstala() };
@@ -630,13 +648,13 @@ fn main() -> Result<()> { unsafe {
     let mus = if demo() { *musica::ESTADO.lock().unwrap() = Some(musica_demo()); std::sync::mpsc::channel().0 } else { musica::inicia(msg) }; let (t, velho) = (cfg.vista() as u8 as f32, cfg.w98() as u8 as f32);
     let a = Box::leak(Box::new(App { camada, mesa, #[cfg(feature = "filme")] filme: filme::novo(&args), gpu, fundo, w: ws, bolhas: Bolhas::nova(GetTickCount()), e, org: (r.left, r.top), casa: ps, juntos: [[false; N]; N], tema: Mola::nova(t, 0.55, 1.0), retro: Mola::nova(velho, 0.45, 1.0), uniao: Mola::nova(0.0, 0.55, 0.9),
         luz: (Mola::nova(-0.55, 0.5, 1.0), Mola::nova(-0.83, 0.5, 1.0)), fosco: Mola::nova(cfg.f(DESFOQUE), 0.3, 1.0), est: [Mola::nova(0.0, 0.3, 1.0); 8], sdf_mix: Mola::nova(1.0, 0.7, 1.0), arrasto: None, sobre: None, ocultos: false,
-        ini: Instant::now(), ult: Instant::now(), minuto: agora().wMinute, dia: agora().wDay, sis: if demo() { sis_demo() } else { Sis::default() }, sens: sensores::inicia(msg), mus, msg, taskbar: RegisterWindowMessageW(w!("TaskbarCreated")), sujo: true, tiques: 0, sempre: std::env::var_os("GOTA_SEMPRE").is_some() || arg("--foto").is_some(), nova: None, busca: Instant::now() + std::time::Duration::from_secs(if std::env::var_os("GOTA_ORIGEM").is_some() { 2 } else { 25 }), mudo: foto.is_some(), fixo: false, log: std::env::var_os("GOTA_LOG").is_some(), conta: (0, 0),
+        ini: Instant::now(), ult: Instant::now(), minuto: agora().wMinute, dia: agora().wDay, sis: if demo() { sis_demo() } else { Sis::default() }, sens: sensores::inicia(msg), mus, cl: if demo() { claude::demo() } else { claude::Leitura::default() }, clt: claude::inicia(msg), anel: [Mola::nova(0.0, 0.7, 1.0), Mola::nova(0.0, 0.5, 1.0), Mola::nova(0.0, 0.5, 1.0)], volta: 0, msg, taskbar: RegisterWindowMessageW(w!("TaskbarCreated")), sujo: true, tiques: 0, sempre: std::env::var_os("GOTA_SEMPRE").is_some() || arg("--foto").is_some(), nova: None, busca: Instant::now() + std::time::Duration::from_secs(if std::env::var_os("GOTA_ORIGEM").is_some() { 2 } else { 25 }), mudo: foto.is_some(), fixo: false, log: std::env::var_os("GOTA_LOG").is_some(), conta: (0, 0),
         calmo: PASSO_CALMO, amostras: 12.0, lentos: 0, sem_ambiente: false, na_bateria: false, andava: false, cfg }));
     APP = a; let a = app().unwrap(); a.mira(); for m in &mut a.est { m.fixa(m.alvo); }
     a.mede(false); a.hora(false);
     for i in 0..N { a.pinta(i, false); a.recorta(i); if a.w[i].ligado && foto.is_none() { let _ = ShowWindow(a.w[i].hwnd, SW_SHOWNOACTIVATE); }  }
     a.assenta(antes); if mudou { a.arruma(); for w in &mut a.w { w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } if anota && foto.is_none() { a.guarda(); }      // o zoom mudou desde a última vez
-    a.energia(); if foto.is_none() { novidades::faxina(); if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--atualizado=")) { novidades::mostra_aviso(novidades::log(Some(v)), false); } }
+    a.energia(); if demo() { for m in &mut a.anel { m.fixa(m.alvo); } } if foto.is_none() { novidades::faxina(); if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--atualizado=")) { novidades::mostra_aviso(novidades::log(Some(v)), false); } }
     if foto.is_none() { let _ = ShowWindow(camada, SW_SHOWNOACTIVATE); } a.encaixa();
     let mut nid = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: msg, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_BANDEJA, hIcon: icone(), ..Default::default() };
     for (d, s) in nid.szTip.iter_mut().zip("Gota".encode_utf16()) { *d = s; }
@@ -678,14 +696,14 @@ fn main() -> Result<()> { unsafe {
                 SendMessageW(a.w[i].hwnd, WM_LBUTTONUP, None, None);
             }
             else { let mut c = a.cfg.clone(); c.aplica(&s.replace(';', "\n")); a.muda(c, false); }
-            println!("[{s}] painel={:?} {}", painel::lugar(), a.cfg.texto().replace('\n', " "));
+            println!("[{s}] painel={:?} claude={:?} centros={:?} {}", painel::lugar(), a.cl.titulo, a.w.iter().map(|w| (w.ligado, (w.x.x + a.org.0 as f32) as i32, (w.y.x + a.org.1 as f32) as i32)).collect::<Vec<_>>(), a.cfg.texto().replace('\n', " "));
         }
         let anda = quadro(a);
         let resta = 1000u32.saturating_sub(prox.elapsed().as_millis() as u32).max(1);
         let calmo = a.calmo.saturating_sub(a.ult.elapsed().as_millis() as u32);
         let (ev, espera) = if anda { (true, 0) } else if a.ocultos { (true, resta) }
             else if calmo > 0 { (false, resta.min(calmo)) }                                  // ignora o fundo até a hora do próximo quadro
-            else if !a.bolhas.v.is_empty() || a.ambiente() { (true, 1) } else { (true, resta) };
+            else if !a.bolhas.v.is_empty() || a.ambiente() || a.gira() && !a.cfg.w98() { (true, 1) } else if a.gira() { (true, resta.min(60)) } else { (true, resta) };
         let evs = [evento];
         MsgWaitForMultipleObjectsEx(if ev { Some(&evs[..]) } else { None }, espera, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }

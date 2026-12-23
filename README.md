@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Widgets de vidro para a área de trabalho do Windows, em Rust.</strong><br>
-  Relógio, calendário, desempenho e música num vidro que entorta o que está atrás e abre a luz em cores nas quinas.
+  Relógio, calendário, desempenho, música e Claude Code num vidro que entorta o que está atrás e abre a luz em cores nas quinas.
 </p>
 
 <p align="center">
@@ -72,6 +72,20 @@
 </table>
 
 Uso do processador, da placa de vídeo e da memória RAM, com temperaturas. O espaço nos discos é opcional: escolha quais aparecem.
+
+### Claude Code
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/claude-liquid.webp" alt="Widget do Claude no tema Liquid Glass: rodando um comando, com o anel verde girando"><br><sub>Trabalhando: o anel gira</sub></td>
+    <td width="33%"><img src="docs/claude-vista.webp" alt="O mesmo widget no tema Windows Vista: esperando você, com o anel aceso"><br><sub>Precisa de você: o anel pulsa</sub></td>
+    <td width="33%"><img src="docs/claude-98.webp" alt="O mesmo widget no tema Windows 98: respondeu há 3 minutos"><br><sub>Terminou: há quanto tempo respondeu</sub></td>
+  </tr>
+</table>
+
+Para quem usa o [Claude Code](https://code.claude.com/docs): o que ele está fazendo agora, quanto do contexto a sessão já ocupou e os tokens novos de hoje. Com várias sessões abertas, aparece primeiro a que precisa de você.
+
+O Gota lê só os arquivos que o Claude Code já deixa no PC. Não envia nada, não toca nas credenciais e não tem ligação com a Anthropic. O limite do plano aparece por uma hora depois que o Claude Code o consulta, com `/usage` no terminal. Sem o Claude Code instalado, o widget nasce desligado.
 
 ### Tudo se ajusta no painel
 

@@ -1,3 +1,8 @@
+[1.8.0]
+- Widget novo para quem usa o Claude Code: mostra se ele trabalha, espera você ou já respondeu
+- O anel verde gira enquanto ele trabalha e mostra quanto do contexto já foi usado
+- Tokens de hoje e limite do plano, lidos no seu PC, sem enviar nada
+
 [1.7.5]
 - O widget de desempenho mostra a memória RAM pelo nome, com o uso e o total do PC
 - Botão direito nele, em O que mostrar: troque discos, RAM, processador e placa de vídeo

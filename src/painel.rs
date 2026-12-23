@@ -39,7 +39,7 @@ fn barras(c: &Config) -> (&'static [(usize, &'static str)], f32) { if c.w98() { 
 const PASSO: f32 = 36.0;
 const CARTAO: (f32, f32) = (120.0, 130.0);
 fn cor_em(i: usize) -> (f32, f32) { (20.0 + CARTAO.1 * (i % 3) as f32, 320.0 + 45.0 * (i / 3) as f32) }
-fn widget_y(i: usize) -> f32 { 374.0 + i as f32 * 44.0 }
+fn widget_y(i: usize) -> f32 { 370.0 + i as f32 * 37.0 }
 const SDF: (usize, usize) = (260, 112);
 const ABAS: [&str; 4] = ["Vidro", "Estilos", "Widgets", "Desempenho"];
 const LA: f32 = 380.0 / ABAS.len() as f32;
@@ -77,7 +77,7 @@ impl Painel {
             }
             3 => { for (k, _, y) in MEDIDAS { vira(&mut v, Id::ViraG(k), y); } for (i, d) in self.lista().iter().enumerate() { let (x, y) = disco_em(i); v.push((Id::Disco(d.0), [x, y, 120.0, 36.0])); } }
             _ => { vira(&mut v, Id::ViraG(ESCONDIDO), 318.0); let (x, l, _) = self.tamanhos();
-                for i in 0..N { for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x + l / 3.0 * k as f32, widget_y(i) - 20.0, l / 3.0, 40.0])); } vira(&mut v, Id::Widget(i), widget_y(i)); } vira(&mut v, Id::Auto, 566.0); }
+                for i in 0..N { for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x + l / 3.0 * k as f32, widget_y(i) - 18.0, l / 3.0, 36.0])); } v.push((Id::Widget(i), [20.0, widget_y(i) - 18.0, L - 40.0, 36.0])); } vira(&mut v, Id::Auto, 566.0); }
         }
         v.push((Id::Padrao, [L / 2.0 - 90.0, 622.0, 180.0, 32.0])); v.push((Id::Busca, BUSCA)); v.push((Id::Relato, RELATO)); v
     }
@@ -196,7 +196,7 @@ impl Painel {
                 let (x, l, _) = self.tamanhos(); pl.escreve(&mut p, "Tamanho", x + l / 2.0, 334.0, 13.0, Normal, Meio, suave, 0.0);
                 for i in 0..N { let y = widget_y(i); let v = self.m(51 + i as u16, c.aparece(i) as u8 as f32); let cor = if pl.preta() { rgb(0xffffff, 0.60 + 0.40 * v.clamp(0.0, 1.0)) } else { forte }; pl.escreve(&mut p, NOMES[i], pl.margem(), y + 5.0, 15.0, Normal, Esq, cor, 0.0); pl.chave(&mut p, L, y, v);
                     let (x, l, nomes) = self.tamanhos(); let k = self.m(62 + i as u16, c.tamanho[i] as f32); pl.seletor(&mut p, x, y - 16.0, l, 32.0, &nomes, k); if !pl.velha() { pl.apaga(&mut p, x, y - 16.0, l, 32.0, 1.0 - v); } }
-                pl.linha(&mut p, 24.0, 536.0, L - 48.0);
+                pl.linha(&mut p, 24.0, 542.0, L - 48.0);
                 com_chave(&mut p, "Iniciar com o Windows", 566.0); let v = self.m(61, self.auto as u8 as f32); pl.chave(&mut p, L, 566.0, v);
             }
         }
