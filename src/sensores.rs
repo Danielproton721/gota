@@ -20,8 +20,6 @@ static ESTADO: Mutex<Option<Sis>> = Mutex::new(None);
 static PRESENTES: Mutex<Vec<(u8, String)>> = Mutex::new(Vec::new());
 pub fn estado() -> Option<Sis> { ESTADO.lock().unwrap().clone() }
 pub fn presentes() -> Vec<(u8, String)> { if crate::widgets::demo() { return vec![(b'C', String::new()), (b'D', "Jogos".into()), (b'E', "Arquivos".into())]; } PRESENTES.lock().unwrap().clone() }
-/// Letra do disco onde o Windows está.
-pub fn principal() -> u8 { std::env::var("SystemDrive").ok().and_then(|s| s.bytes().next()).filter(u8::is_ascii_alphabetic).map_or(b'C', |b| b.to_ascii_uppercase()) }
 
 /// Uma consulta aos contadores de desempenho do Windows (os mesmos do Gerenciador de Tarefas).
 struct Contador { q: PDH_HQUERY, c: PDH_HCOUNTER, b: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> }
@@ -115,7 +113,7 @@ impl Calor {
 
 fn raiz(l: u8) -> HSTRING { HSTRING::from(format!("{}:\\", l as char)) }
 /// Discos internos, externos e pendrives; rede e CD ficam de fora.
-fn existentes() -> Vec<u8> { unsafe { let m = GetLogicalDrives(); (0..26u8).filter(|i| m >> i & 1 == 1).map(|i| b'A' + i).filter(|l| matches!(GetDriveTypeW(&raiz(*l)), 2 | 3)).collect() } }
+pub fn existentes() -> Vec<u8> { unsafe { let m = GetLogicalDrives(); (0..26u8).filter(|i| m >> i & 1 == 1).map(|i| b'A' + i).filter(|l| matches!(GetDriveTypeW(&raiz(*l)), 2 | 3)).collect() } }
 fn nome(l: u8) -> Option<String> { unsafe { let mut b = [0u16; 64]; GetVolumeInformationW(&raiz(l), Some(&mut b), None, None, None, None).ok()?; Some(String::from_utf16_lossy(&b).trim_end_matches('\0').trim().to_string()) } }
 
 struct Leitor { cpu: (u64, u64), video: Option<Video>, sem_video: u32, calor: Option<Calor>, sis: Sis, discos: u32, lido: Option<Instant> }
@@ -128,7 +126,7 @@ impl Leitor {
             if self.cpu.1 > 0 && dt > 0 { self.sis.cpu = (1.0 - d as f32 / dt as f32).clamp(0.0, 1.0); } self.cpu = (oc, tot);
         }
         let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-        if GlobalMemoryStatusEx(&mut m).is_ok() { let us = (m.ullTotalPhys - m.ullAvailPhys) as f32; self.sis.ram = us / m.ullTotalPhys as f32; self.sis.ram_gb = us / 1073741824.0; }
+        if GlobalMemoryStatusEx(&mut m).is_ok() { let us = (m.ullTotalPhys - m.ullAvailPhys) as f32; self.sis.ram = us / m.ullTotalPhys as f32; self.sis.ram_gb = us / 1073741824.0; self.sis.ram_max = m.ullTotalPhys as f32 / 1073741824.0; }
         if p.video {
             // sem placa, ou placa trocada/driver reiniciado: procura de novo, sem insistir a cada leitura
             if self.video.is_none() { if self.sem_video == 0 { self.video = Video::acha(); self.sem_video = 15; } else { self.sem_video -= 1; } }

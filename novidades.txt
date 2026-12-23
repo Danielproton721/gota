@@ -1,3 +1,8 @@
+[1.7.5]
+- O widget de desempenho mostra a memória RAM pelo nome, com o uso e o total do PC
+- Botão direito nele, em O que mostrar: troque discos, RAM, processador e placa de vídeo
+- Os discos agora são opcionais: numa instalação nova, eles começam desligados
+
 [1.7.0]
 - Cada widget com o seu tamanho: pequeno, médio ou grande
 - Escolha na aba Widgets do painel ou com o botão direito no widget

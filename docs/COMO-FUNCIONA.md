@@ -12,7 +12,7 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
   - *Vidro*: cantos, desfoque, opacidade, refração, prisma, luz nas bordas, sombra e bolhas. No Windows 98 a aba vira *Janela*: cor do título, opacidade e sombra.
   - *Estilos*: relógio (vidro, placa, ponteiros), 12 ou 24 horas, traço, data, e player (completo, compacto, capa grande).
   - *Widgets*: quais aparecem na tela, o tamanho de cada um e iniciar com o Windows.
-  - *Desempenho*: processador, placa de vídeo, memória, temperaturas e quais discos aparecem (até seis).
+  - *Desempenho*: processador, placa de vídeo, memória RAM, temperaturas e quais discos aparecem (até seis).
   - No rodapé ficam a versão instalada e o botão *Verificar atualização*, que vira *Atualizar para a x.y.z* quando há versão nova. *Relatar bug* abre um formulário no site.
 
 **Temperaturas.** A da placa de vídeo vem do próprio Windows e vale para NVIDIA, AMD e Intel. A do processador o Windows não entrega

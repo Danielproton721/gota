@@ -49,7 +49,7 @@ pub fn musica_demo() -> Tocando {
 
 /// Uma leitura do computador. Temperaturas em Celsius; None quando o PC não informa.
 #[derive(Default, Clone)]
-pub struct Sis { pub cpu: f32, pub cpu_c: Option<f32>, pub gpu: Option<f32>, pub gpu_c: Option<f32>, pub ram: f32, pub ram_gb: f32, pub discos: Vec<Disco> }
+pub struct Sis { pub cpu: f32, pub cpu_c: Option<f32>, pub gpu: Option<f32>, pub gpu_c: Option<f32>, pub ram: f32, pub ram_gb: f32, /** Quanta RAM o PC tem, em GB. */ pub ram_max: f32, pub discos: Vec<Disco> }
 #[derive(Default, Clone, PartialEq)]
 pub struct Disco { pub letra: u8, pub nome: String, pub uso: f32, pub livre_gb: f32, pub la: bool }
 impl Sis {
@@ -58,7 +58,7 @@ impl Sis {
 }
 pub fn sis_demo() -> Sis {
     let d = |letra, nome: &str, uso, livre_gb| Disco { letra, nome: nome.into(), uso, livre_gb, la: true };
-    Sis { cpu: 0.07, cpu_c: Some(46.0), gpu: Some(0.12), gpu_c: Some(51.0), ram: 0.46, ram_gb: 7.3, discos: vec![d(b'C', "", 0.61, 187.0), d(b'D', "Jogos", 0.83, 160.0), d(b'E', "Arquivos", 0.34, 1229.0)] }
+    Sis { cpu: 0.07, cpu_c: Some(46.0), gpu: Some(0.12), gpu_c: Some(51.0), ram: 0.46, ram_gb: 7.3, ram_max: 15.9, discos: vec![d(b'C', "", 0.61, 187.0), d(b'D', "Jogos", 0.83, 160.0), d(b'E', "Arquivos", 0.34, 1229.0)] }
 }
 
 struct Paleta { destaque: Cor, a: Cor, b: Cor, c: Cor, d: Cor }
@@ -122,10 +122,12 @@ pub fn calendario(p: &mut Pincel, t: &SYSTEMTIME, vista: bool) {
 
 /// Uma medida escolhida: uso de 0 a 1 (None quando o PC não informa), temperatura ou tamanho ao lado, e se está quente demais.
 pub struct Medida { pub qual: usize, pub uso: Option<f32>, pub nome: &'static str, pub extra: String, pub quente: bool }
-fn gigas(v: f32) -> String { if v >= 1000.0 { format!("{:.1} TB", v / 1024.0).replace('.', ",") } else if v >= 100.0 { format!("{v:.0} GB") } else { format!("{v:.1} GB").replace('.', ",") } }
+pub fn gigas(v: f32) -> String { if v >= 1000.0 { format!("{:.1} TB", v / 1024.0).replace('.', ",") } else if v >= 100.0 { format!("{v:.0} GB") } else { format!("{v:.1} GB").replace('.', ",") } }
+/// "7,3 de 16 GB". O Windows informa um pouco menos que o instalado, por isso o total é arredondado.
+fn de_ram(s: &Sis) -> String { let u = gigas(s.ram_gb); if s.ram_max < 1.0 { return u; } format!("{} de {:.0} GB", u.trim_end_matches(" GB"), s.ram_max) }
 pub fn medidas(s: &Sis, c: &Config) -> Vec<Medida> {
     let grau = |t: Option<f32>| t.filter(|_| c.ger[GRAUS] == 1).map_or(("em uso".to_string(), false), |t| (format!("{t:.0} °C"), t >= 85.0));
-    [(PROC, Some(s.cpu), "Processador", grau(s.cpu_c)), (VIDEO, s.gpu, "Placa de vídeo", grau(s.gpu_c)), (MEMO, Some(s.ram), "Memória", (gigas(s.ram_gb), false))].into_iter()
+    [(PROC, Some(s.cpu), "Processador", grau(s.cpu_c)), (VIDEO, s.gpu, "Placa de vídeo", grau(s.gpu_c)), (MEMO, Some(s.ram), "Memória RAM", (de_ram(s), false))].into_iter()
         .filter(|m| c.ger[m.0] == 1).map(|(qual, uso, nome, (extra, quente))| Medida { qual, uso, nome, extra, quente }).collect()
 }
 /// Nome, espaço livre e uso (None se não está ligado) do disco `l`.

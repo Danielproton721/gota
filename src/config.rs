@@ -60,7 +60,7 @@ fn arquivo() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_
 
 impl Config {
     pub fn padrao() -> Self {
-        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], tamanho: [1; N], escala: [0.0; N], ligado: [true; N], pula: String::new(), discos: 1 << (crate::sensores::principal() - b'A') }
+        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], tamanho: [1; N], escala: [0.0; N], ligado: [true; N], pula: String::new(), discos: 0 }
     }
     /// Ajuste de aparência do tema em uso.
     pub fn e(&self, i: usize) -> u8 { self.est[self.tema as usize][i] }
@@ -72,6 +72,8 @@ impl Config {
     pub fn digitos(&self) -> bool { self.e(ROSTO) == 0 && !self.w98() }
     pub fn disco(&self) -> bool { self.e(ROSTO) == 2 && !self.w98() }
     pub fn aparece(&self, i: usize) -> bool { self.ligado[i] && self.ger[ESCONDIDO] == 0 }
+    /// Mostra ou tira um disco (0 = A) do widget de desempenho, até o limite que cabe nele.
+    pub fn troca_disco(&mut self, i: u8) { let b = 1 << i; if self.discos & b != 0 || (self.discos.count_ones() as usize) < crate::widgets::MAX_DISCOS { self.discos ^= b; } }
     /// Aparência do tema atual de volta ao original; posições e widgets ligados ficam.
     pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.tema as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS] { self.ger[i] = g[i]; } }
 

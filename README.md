@@ -66,12 +66,12 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/desempenho-liquid.webp" alt="Widget de desempenho no tema Liquid Glass, com processador, placa de vídeo, memória e três discos"></td>
+    <td width="50%"><img src="docs/desempenho-liquid.webp" alt="Widget de desempenho no tema Liquid Glass, com processador, placa de vídeo, memória RAM e três discos"></td>
     <td width="50%"><img src="docs/desempenho-vista.webp" alt="O mesmo widget no tema Windows Vista"></td>
   </tr>
 </table>
 
-Uso do processador, da placa de vídeo e da memória, temperaturas e os discos que você escolher.
+Uso do processador, da placa de vídeo e da memória RAM, com temperaturas. O espaço nos discos é opcional: escolha quais aparecem.
 
 ### Tudo se ajusta no painel
 

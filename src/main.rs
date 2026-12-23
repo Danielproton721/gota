@@ -385,6 +385,12 @@ fn menu(i: Option<usize>) { unsafe {
     let _ = AppendMenuW(m, MF_STRING, 1, w!("Personalizar...")); let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
     pop(w!("Tema"), sub(&(0..NT).map(|k| (10 + k, NOMES_TEMA[k], c.tema as usize == k)).collect::<Vec<_>>()));
     pop(w!("Widgets"), sub(&(0..N).map(|k| (50 + k, NOMES[k], c.aparece(k))).collect::<Vec<_>>()));
+    if i == Some(SISTEMA) {      // o que o widget de desempenho mostra, sem precisar abrir o painel
+        let s = sub(&[(PROC, "Processador"), (VIDEO, "Placa de vídeo"), (MEMO, "Memória RAM"), (GRAUS, "Temperaturas")].map(|(k, n)| (30 + k, n, c.ger[k] == 1))); let _ = AppendMenuW(s, MF_SEPARATOR, 0, None);
+        let mut l = sensores::existentes(); l.extend(discos(&c)); l.sort(); l.dedup();
+        for d in l { let on = c.discos >> (d - b'A') & 1 == 1; let _ = AppendMenuW(s, MF_STRING | if on { MF_CHECKED } else { MF_UNCHECKED }, 100 + (d - b'A') as usize, &HSTRING::from(format!("Disco {}:", d as char))); }
+        pop(w!("O que mostrar"), s);
+    }
     if let Some(i) = i { pop(w!("Tamanho"), sub(&(0..3).map(|k| (20 + k, NOMES_TAMANHO[k], c.tamanho[i] as usize == k)).collect::<Vec<_>>())); let _ = AppendMenuW(m, MF_STRING, 60 + i, &HSTRING::from(format!("Esconder {}", NOMES[i].to_lowercase()))); }
     let _ = AppendMenuW(m, MF_STRING, 71, if some { w!("Mostrar widgets") } else { w!("Esconder todos") });
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
@@ -402,6 +408,8 @@ fn menu(i: Option<usize>) { unsafe {
         1 => { let _ = painel::abre(n, inicia_com_windows(None), false); return; }
         10..=19 => n.tema = (id - 10) as u8,
         20..=22 => if let Some(i) = i { n.tamanho[i] = (id - 20) as u8; },
+        30..=49 => n.ger[id - 30] = 1 - n.ger[id - 30],
+        100..=125 => n.troca_disco((id - 100) as u8),
         50..=59 => if some { n.ger[ESCONDIDO] = 0; n.ligado = std::array::from_fn(|k| k == id - 50); } else { n.ligado[id - 50] = !n.ligado[id - 50]; },
         60..=69 => n.ligado[id - 60] = false,
         71 => n.ger[ESCONDIDO] = 1 - n.ger[ESCONDIDO],

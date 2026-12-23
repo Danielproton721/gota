@@ -220,7 +220,7 @@ pub fn sistema(p: &mut Pincel, s: &Sis, c: &Config) {
     for (i, m) in v.into_iter().enumerate() {
         let x = 190.0 + (i as f32 - (n - 1.0) / 2.0) * 121.0 - 58.0; let f = m.uso.unwrap_or(0.0); let cor = |alto: bool| if alto { 0xff3020 } else { 0x00e000 };
         letra(p, m.nome, x + 1.0, 39.5, 12.0, Normal, Esq, PRETO, 114.0); campo(p, x, 44.0, 116.0, 60.0, PRETO);
-        letra(p, &m.uso.map_or("–".into(), |f| format!("{:.0}%", f * 100.0)), x + 8.0, 72.0, 24.0, Normal, Esq, cor(f > 0.9), 0.0); letra(p, &m.extra, x + 109.0, 71.0, 12.0, Normal, Dir, cor(m.quente), 50.0);
+        letra(p, &m.uso.map_or("–".into(), |f| format!("{:.0}%", f * 100.0)), x + 8.0, 72.0, 24.0, Normal, Esq, cor(f > 0.9), 0.0); letra(p, &if m.qual == MEMO { gigas(s.ram_gb) } else { m.extra }, x + 109.0, 71.0, 12.0, Normal, Dir, cor(m.quente), 50.0);
         let aceso = (f * 17.0).round() as i32; for k in 0..17 { let q = r(p, x + 8.0 + k as f32 * 5.9, 82.0, 4.0, 13.0); cheio(p, q, if k < aceso { cor(f > 0.9) } else { 0x003800 }); }
     }
     let cor = CORES[c.e(COR) as usize].1;

@@ -44,7 +44,7 @@ const SDF: (usize, usize) = (260, 112);
 const ABAS: [&str; 4] = ["Vidro", "Estilos", "Widgets", "Desempenho"];
 const LA: f32 = 380.0 / ABAS.len() as f32;
 /// Chaves da aba Desempenho: opção, nome e altura.
-const MEDIDAS: [(usize, &str, f32); 4] = [(PROC, "Processador", 320.0), (VIDEO, "Placa de vídeo", 357.0), (MEMO, "Memória", 394.0), (GRAUS, "Temperaturas", 435.0)];
+const MEDIDAS: [(usize, &str, f32); 4] = [(PROC, "Processador", 320.0), (VIDEO, "Placa de vídeo", 357.0), (MEMO, "Memória RAM", 394.0), (GRAUS, "Temperaturas", 435.0)];
 fn disco_em(i: usize) -> (f32, f32) { (20.0 + 130.0 * (i % 3) as f32, 494.0 + 43.0 * (i / 3) as f32) }
 
 impl Painel {
@@ -97,7 +97,7 @@ impl Painel {
             // com tudo escondido, escolher um widget mostra só ele
             Id::Widget(i) => if self.cfg.ger[ESCONDIDO] == 1 { self.cfg.ger[ESCONDIDO] = 0; self.cfg.ligado = std::array::from_fn(|k| k == i); } else { self.cfg.ligado[i] = !self.cfg.ligado[i]; },
             Id::Tamanho(i, k) => self.cfg.tamanho[i] = k,
-            Id::Disco(l) => { let b = 1 << (l - b'A'); if self.cfg.discos & b != 0 || (self.cfg.discos.count_ones() as usize) < widgets::MAX_DISCOS { self.cfg.discos ^= b; } }
+            Id::Disco(l) => self.cfg.troca_disco(l - b'A'),
             Id::Auto => self.auto = !self.auto, Id::Padrao => self.cfg.restaura(), Id::Fechar | Id::Busca | Id::Relato => {}
         }
         antes != (self.cfg.clone(), self.auto, self.aba)
@@ -183,7 +183,7 @@ impl Painel {
             3 => {
                 for (i, (k, n, y)) in MEDIDAS.into_iter().enumerate() { com_chave(&mut p, n, if k == GRAUS { y - 7.0 } else { y }); let v = self.m(80 + i as u16, c.ger[k] as f32); pl.chave(&mut p, L, if k == GRAUS && !pl.preta() { y - 7.0 } else { y }, v); }
                 nota(&mut p, if self.calor == Some(false) && c.ger[GRAUS] == 1 { "Processador: só com Core Temp ou Afterburner aberto" } else { "Do processador e da placa de vídeo" }, pl.margem(), 449.0);
-                pl.linha(&mut p, 24.0, 466.0, L - 48.0); secao(&mut p, "Discos", 486.0);
+                pl.linha(&mut p, 24.0, 466.0, L - 48.0); secao(&mut p, "Discos", 486.0); pl.escreve(&mut p, "Espaço nos SSDs e HDs", L - 24.0, 486.0, 12.5, Normal, Dir, suave, 0.0);
                 for (i, (l, nome)) in self.lista().into_iter().enumerate() {
                     let (x, y) = disco_em(i); let v = self.m(90 + (l - b'A') as u16, (c.discos >> (l - b'A') & 1) as f32).clamp(0.0, 1.0); let q = (self.sobre == Some(Id::Disco(l))) as u8 as f32; let d = pl.cartao(&mut p, [x, y, 120.0, 36.0], 12.0, v, q);
                     pl.escreve(&mut p, &if nome.is_empty() { format!("Disco {}:", l as char) } else { format!("{}: {nome}", l as char) }, x + 60.0 + d, y + 23.0 + d, 13.5, Semi, Meio, pl.no_cartao(v), 104.0);
