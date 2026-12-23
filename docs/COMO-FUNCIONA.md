@@ -18,7 +18,10 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
 **Claude.** O widget lê três coisas da pasta do Claude Code (`%USERPROFILE%\.claude` ou `CLAUDE_CONFIG_DIR`), uma vez por segundo e só quando está à vista:
 o estado de cada sessão aberta, em `sessions`; os números de uso no fim de cada conversa, em `projects`; e o último limite do plano que o próprio
 Claude Code guardou, em `.claude.json`. O limite some depois de uma hora ou quando a janela dele vence, para não mostrar número velho.
-A porcentagem é a do ponto em que o Claude Code resume a conversa (400 mil tokens nos modelos atuais, ou o que estiver em `modelSettings`).
+Para o limite não envelhecer, o Gota roda `claude -p /usage` sem janela, em prioridade baixa: a cada 5 minutos com o Claude em uso, a cada 30 parado, e logo depois que a janela de 5 horas renova.
+Quem fala com a conta é o Claude Code; o comando não chama o modelo, não abre sessão e não carrega plugins nem servidores MCP. Se ele responder que falta entrar, o anel vira um botão que abre `claude auth login`.
+O anel de fora é o limite de 5 horas e o de dentro, o da semana. Sem o Claude Code do terminal, ou numa conta sem limite de plano, o anel mostra o contexto.
+A porcentagem do contexto é a do ponto em que o Claude Code resume a conversa (400 mil tokens nos modelos atuais, ou o que estiver em `modelSettings`).
 Os tokens de hoje somam entrada, escrita de cache e saída de todas as conversas; a releitura do cache fica de fora.
 O texto das conversas não é guardado nem enviado, e as credenciais nunca são abertas.
 

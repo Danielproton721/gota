@@ -13,7 +13,7 @@ pub const MUSICA: usize = 3;
 pub const CLAUDE: usize = 4;
 pub const NOMES: [&str; N] = ["Relógio", "Calendário", "Desempenho", "Música", "Claude"];
 /// Espaço reservado para cada um: o maior tamanho entre os estilos.
-pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 188.0), (380.0, 342.0), (380.0, 350.0), (380.0, 150.0)];
+pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 188.0), (380.0, 342.0), (380.0, 350.0), (380.0, 168.0)];
 const TAM_RELOGIO: [(f32, f32); 3] = [(520.0, 224.0), (330.0, 156.0), (224.0, 224.0)];
 const TAM_PLAYER: [(f32, f32); 3] = [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)];
 pub const RAIO_DISCO: f32 = 104.0;
@@ -163,12 +163,12 @@ fn topo_discos(c: &Config) -> f32 { if c.ger[PROC] + c.ger[VIDEO] + c.ger[MEMO] 
 fn altura_sistema(c: &Config) -> f32 { let n = discos(c).count() as f32; if n > 0.0 { topo_discos(c) + n * LINHA + 4.0 } else if topo_discos(c) > 100.0 { 146.0 } else { 88.0 } }
 
 /// Centro, raio e meia espessura do anel do Claude, que quem desenha é a placa de vídeo (vidro.hlsl).
-pub fn anel_claude(c: &Config) -> [f32; 4] { if c.w98() { [62.0, 82.0, 39.0, 6.0] } else { [70.0, 73.0, 42.0, 4.2] } }
-/// O texto do widget do Claude: a porcentagem dentro do anel e, ao lado, estado, contexto, tokens de hoje e limite.
+pub fn anel_claude(c: &Config) -> [f32; 4] { if c.w98() { [62.0, 82.0, 39.0, 6.0] } else { [74.0, 84.0, 47.0, 4.2] } }
+/// O texto do widget do Claude: o limite de 5 horas dentro do anel e, ao lado, estado, contexto, tokens de hoje e a semana.
 pub fn claude(p: &mut Pincel, l: &Leitura, c: &Config) {
-    let [x, y, ..] = anel_claude(c); p.texto(&l.frac.map_or("–".into(), |f| format!("{:.0}%", f * 100.0)), x, y + 4.0, 21.0, Semi, Meio, BRANCO, 0.0); p.texto("contexto", x, y + 19.0, 11.0, Normal, Meio, SUAVE, 0.0);
-    p.texto(&l.titulo, 134.0, 40.0, 17.0, Semi, Esq, BRANCO, 228.0); p.texto(&l.sub, 134.0, 59.0, 13.0, Normal, Esq, SUAVE, 228.0);
-    for (i, (n, v)) in [("Contexto", &l.contexto), ("Hoje", &l.hoje), ("Limite", &l.limite)].into_iter().enumerate() { let y = 85.0 + 20.0 * i as f32; let w = p.texto(v, 360.0, y, 13.0, Semi, Dir, BRANCO, 164.0); p.texto(n, 134.0, y, 13.0, Normal, Esq, SUAVE, 220.0 - w); }
+    let [x, y, ..] = anel_claude(c); p.texto(&l.centro, x, y + if l.entrar { 3.0 } else { 5.0 }, if l.entrar { 15.0 } else { 21.0 }, Semi, Meio, BRANCO, 0.0); p.texto(l.legenda, x, y + 19.0, 11.0, Normal, Meio, SUAVE, 0.0);
+    p.texto(&l.titulo, 142.0, 40.0, 17.0, Semi, Esq, BRANCO, 220.0); p.texto(&l.sub, 142.0, 59.0, 13.0, Normal, Esq, SUAVE, 220.0);
+    for (i, (n, v)) in l.linhas.iter().enumerate() { let y = 84.0 + 20.0 * i as f32; let w = p.texto(v, 360.0, y, 13.0, Semi, Dir, BRANCO, 158.0); p.texto(n, 142.0, y, 13.0, Normal, Esq, SUAVE, 212.0 - w); }
 }
 
 pub fn musica(p: &mut Pincel, t: &Tocando, c: &Config) {

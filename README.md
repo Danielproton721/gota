@@ -83,9 +83,11 @@ Uso do processador, da placa de vídeo e da memória RAM, com temperaturas. O es
   </tr>
 </table>
 
-Para quem usa o [Claude Code](https://code.claude.com/docs): o que ele está fazendo agora, quanto do contexto a sessão já ocupou e os tokens novos de hoje. Com várias sessões abertas, aparece primeiro a que precisa de você.
+Para quem usa o [Claude Code](https://code.claude.com/docs): quanto do limite de 5 horas e da semana você já usou, o que ele está fazendo agora, o contexto da sessão e os tokens novos de hoje. Com várias sessões abertas, aparece primeiro a que precisa de você.
 
-O Gota lê só os arquivos que o Claude Code já deixa no PC. Não envia nada, não toca nas credenciais e não tem ligação com a Anthropic. O limite do plano aparece por uma hora depois que o Claude Code o consulta, com `/usage` no terminal. Sem o Claude Code instalado, o widget nasce desligado.
+O limite se atualiza sozinho: o Gota roda o comando oficial `/usage` do Claude Code instalado no PC, que não gasta tokens, a cada 5 minutos enquanto você usa e a cada 30 quando está parado. Precisa do Claude Code do terminal, 2.1.292 ou mais novo, com um plano que tenha limite. Se faltar entrar na conta, clique no anel: ele abre o login do próprio Claude Code.
+
+O resto vem dos arquivos que o Claude Code já deixa no PC. O Gota não abre as suas credenciais, não envia suas conversas e não tem ligação com a Anthropic. Sem o Claude Code instalado, o widget nasce desligado.
 
 ### Tudo se ajusta no painel
 

@@ -13,7 +13,7 @@ cbuffer Cena : register(b0) {
     float4 extra;           // amostras do espectro (cai em GPU fraca); refração; prisma; opacidade
     float4 forma;           // relógio: disco, placa; luz na borda; sombra
     float4 retro;           // Windows 98: quanto já entrou (0..1), tamanho do ponto, entrando (1) ou saindo (0), na troca
-    float4 anelA, anelB, anelC; // anel do Claude: centro (-1..1) e meio tamanho; cheio, girando, chamando, raio; meia espessura, widget (-1 = nenhum), giro no 98
+    float4 anelA, anelB, anelC; // anel do Claude: centro (-1..1) e meio tamanho; cheio, girando, chamando, raio; meia espessura, widget (-1 = nenhum), giro no 98, anel de dentro (-1 = nenhum)
     float4 W[MAX_W * 4];    // [0] cx,cy,hx,hy  [1] raio,tipo,mistura,opacidade  [2] atlas uv  [3] foco,raio da placa do relógio,bisel,clarear
     float4 B[MAX_B];        // x,y,raio,brilho
 };
@@ -280,13 +280,17 @@ float4 anelClaude(float2 q, float px, float tema) {
     float g = frac(tela.z * .52), atras = frac(g - a); float2 c = float2(sin(g * V), -cos(g * V)) * R; float dc = length(u - c);
     float cauda = pow(saturate(1 - atras / .42), 1.8) * cob, ponta = saturate(.5 - (dc - H) / px);
     o = lerp(o, float4(lerp(verde, claro, max(pow(cauda, 4), ponta)), 1), max(cauda * .95, ponta) * anelB.y);
+    if (anelC.w >= 0) {        // por dentro, mais fino: a semana
+        float R2 = R - H - 6, H2 = 1.8, d2 = abs(r - R2) - H2, f = anelC.w * V, e2 = a <= anelC.w ? d2 : min(length(u - float2(0, -R2)), length(u - float2(sin(f), -cos(f)) * R2)) - H2;
+        o += float4(1, 1, 1, 1) * .16 * saturate(.5 - d2 / px) * (1 - o.a); o = lerp(o, float4(lerp(verde, claro, .8), 1), anelC.w > .004 ? saturate(.5 - e2 / px) : 0);
+    }
     float luzinha = (exp(-max(dc - H, 0) / 4.5) * .42 * anelB.y + exp(-max(d, 0) / 4.5) * .34 * pulso) * (1 - o.a);
     return o + float4(verde, 1) * luzinha;
 }
 // No 98: dezesseis luzes duras, em pontos do tamanho dos da tela; trabalhando, três delas correm.
 float4 anel98(float2 q) {
-    float2 u = (q - anelA.xy) * anelA.zw; float r = length(u); if (abs(r - anelB.w) > anelC.x) return 0;
-    float a = frac(atan2(u.x, -u.y) / 6.2831853 + 1) * 16, i = floor(a); if (abs(frac(a) - .5) * r * .3927 > r * .19635 - 1.5) return 0;
+    float2 u = (q - anelA.xy) * anelA.zw; float r = length(u); bool fora = abs(r - anelB.w) <= anelC.x, dentro = anelC.w >= 0 && abs(r - (anelB.w - anelC.x - 4)) <= 1.6; if (!fora && !dentro) return 0;
+    float a = frac(atan2(u.x, -u.y) / 6.2831853 + 1) * 16, i = floor(a); if (dentro) return float4(a < anelC.w * 16 ? float3(0, .62, 0) : float3(0, .16, 0), 1); if (abs(frac(a) - .5) * r * .3927 > r * .19635 - 1.5) return 0;
     float atras = (anelC.z - i + 32) % 16; bool corre = anelB.y > .5 && atras < 3, pisca = anelB.z > .5 && anelC.z % 8 < 4;
     return float4(corre ? float3(.62, 1, .62) : pisca || i < round(anelB.x * 16) ? float3(0, .88, 0) : float3(0, .22, 0), 1);
 }

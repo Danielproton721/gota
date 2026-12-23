@@ -39,7 +39,7 @@ pub fn desfolha(agora: u32) -> bool { FOLHA.0.load(Relaxed) != 0 && agora.wrappi
 pub fn solta() -> bool { APERTO.swap(0, Relaxed) != 0 }
 
 pub fn tam(i: usize, c: &Config) -> (f32, f32) {
-    match i { RELOGIO => [(330.0, 150.0), (330.0, 156.0), (224.0, 224.0)][c.e(ROSTO) as usize], CALENDARIO => (380.0, 188.0), MUSICA => [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)][c.e(PLAYER) as usize], CLAUDE => (380.0, 144.0),
+    match i { RELOGIO => [(330.0, 150.0), (330.0, 156.0), (224.0, 224.0)][c.e(ROSTO) as usize], CALENDARIO => (380.0, 188.0), MUSICA => [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)][c.e(PLAYER) as usize], CLAUDE => (380.0, 166.0),
         _ => { let n = discos(c).count() as f32; (380.0, if n > 0.0 { topo(c) + n * LINHA + 8.0 } else if topo(c) > 60.0 { 114.0 } else { 88.0 }) } }
 }
 const LINHA: f32 = 36.0;
@@ -234,9 +234,9 @@ pub fn sistema(p: &mut Pincel, s: &Sis, c: &Config) {
 /// O visor preto leva o anel de luzes, que vem da placa de vídeo; o número verde fica no meio dele.
 pub fn claude(p: &mut Pincel, s: &Leitura, c: &Config) {
     let (l, a) = tam(CLAUDE, c); janela(p, CLAUDE, l, a, "Claude", c, false); let [x, y, ..] = anel_claude(c);
-    campo(p, 10.0, 30.0, 104.0, 104.0, PRETO); letra(p, &s.frac.map_or("–".into(), |f| format!("{:.0}%", f * 100.0)), x, y + 6.0, 18.0, Normal, Meio, 0x00e000, 0.0);
+    campo(p, 10.0, 30.0, 104.0, 126.0, PRETO); letra(p, &s.centro, x, y + if s.entrar { 4.5 } else { 6.0 }, if s.entrar { 12.0 } else { 18.0 }, Normal, Meio, 0x00e000, 0.0); letra(p, s.legenda, x, 147.0, 12.0, Normal, Meio, 0x00a000, 96.0);
     letra(p, &s.titulo, 126.0, 43.0, 12.0, Forte, Esq, PRETO, 244.0); letra(p, &s.sub, 126.0, 60.0, 12.0, Normal, Esq, PRETO, 244.0);
-    for (i, (n, v)) in [("Contexto", &s.contexto), ("Hoje", &s.hoje), ("Limite", &s.limite)].into_iter().enumerate() { let y = 69.0 + 22.0 * i as f32; letra(p, n, 126.0, y + 14.5, 12.0, Normal, Esq, PRETO, 60.0); campo(p, 186.0, y, 184.0, 21.0, BRANCO); letra(p, v, 192.0, y + 14.8, 12.0, Normal, Esq, PRETO, 172.0); }
+    for (i, (n, v)) in s.linhas.iter().enumerate() { let y = 69.0 + 22.0 * i as f32; letra(p, n, 126.0, y + 14.5, 12.0, Normal, Esq, PRETO, 60.0); campo(p, 186.0, y, 184.0, 21.0, BRANCO); letra(p, v, 192.0, y + 14.8, 12.0, Normal, Esq, PRETO, 172.0); }
 }
 
 /// Reduz uma imagem às cores de um monitor de 256 cores, com a trama da época.

@@ -41,8 +41,8 @@ struct App {
     /// Entre os dois vidros; `retro` é quanto do Windows 98 já entrou.
     tema: Mola, retro: Mola, uniao: Mola, luz: (Mola, Mola), fosco: Mola, sdf_mix: Mola, arrasto: Option<Arrasto>, sobre: Option<usize>, ocultos: bool,
     ini: Instant, ult: Instant, minuto: u16, dia: u16, sis: Sis, sens: std::sync::mpsc::Sender<sensores::Pedido>, mus: std::sync::mpsc::Sender<musica::Cmd>,
-    /// O que o Claude está fazendo, e o anel dele: contexto cheio, girando (trabalha) e pulsando (espera a pessoa). `volta` é o passo do giro no 98.
-    cl: claude::Leitura, clt: std::sync::mpsc::Sender<()>, anel: [Mola; 3], volta: u32,
+    /// O que o Claude está fazendo, e o anel dele: limite de 5 horas, girando (trabalha), pulsando (espera a pessoa) e a semana, no anel de dentro. `volta` é o passo do giro no 98.
+    cl: claude::Leitura, clt: std::sync::mpsc::Sender<()>, anel: [Mola; 4], volta: u32,
     msg: HWND, taskbar: u32, sujo: bool, tiques: u32,
     /// Só para medir desempenho: GOTA_SEMPRE=1 desliga a pausa automática.
     /// `mudo`: conferência sem mostrar nada na tela nem gravar preferências.
@@ -198,7 +198,7 @@ impl App {
     }
     fn do_claude(&mut self) { let Some(l) = claude::estado() else { return }; let anima = l.titulo != self.cl.titulo && !self.cl.titulo.is_empty(); self.cl = l; self.aponta(); self.pinta(CLAUDE, anima); }
     /// Leva o anel do Claude ao estado atual; com as animações do Windows desligadas ele fica parado.
-    fn aponta(&mut self) { let m = self.cl.modo; let anda = !self.sem_ambiente; for (m, a) in self.anel.iter_mut().zip([self.cl.frac.unwrap_or(0.0).min(1.0), (anda && m == claude::Modo::Trabalha) as u8 as f32, (anda && m == claude::Modo::Espera) as u8 as f32]) { m.alvo = a; } }
+    fn aponta(&mut self) { let m = self.cl.modo; let anda = !self.sem_ambiente; for (m, a) in self.anel.iter_mut().zip([self.cl.anel.unwrap_or(0.0).min(1.0), (anda && m == claude::Modo::Trabalha) as u8 as f32, (anda && m == claude::Modo::Espera) as u8 as f32, self.cl.semana.unwrap_or(0.0).min(1.0)]) { m.alvo = a; } }
     /// O anel está girando ou pulsando? No 98 ele anda aos pulos, oito por segundo, e só esses quadros contam.
     fn gira(&self) -> bool { self.w[CLAUDE].ligado && (self.anel[1].x > 0.01 || self.anel[2].x > 0.01) }
     fn passo98(&self) -> u32 { (self.tempo() * 8.0) as u32 }
@@ -265,7 +265,7 @@ impl App {
     /// O anel do Claude do jeito que o shader espera: centro e tamanho contados do meio do widget.
     fn do_anel(&self) -> [[f32; 4]; 3] {
         let c = &self.cfg; let (l, a) = tam(CLAUDE, c); let k = folga(c); let [x, y, r, h] = anel_claude(c); let v = |i: usize| self.anel[i].x.clamp(0.0, 1.0); let (mx, my) = (l / 2.0, a / 2.0);
-        [[(x / mx - 1.0) * k, (y / my - 1.0) * k, mx / k, my / k], [v(0), v(1), v(2), r], [h, if self.w[CLAUDE].opac.x > 0.01 { CLAUDE as f32 } else { -1.0 }, (self.passo98() % 16) as f32, 0.0]]
+        [[(x / mx - 1.0) * k, (y / my - 1.0) * k, mx / k, my / k], [v(0), v(1), v(2), r], [h, if self.w[CLAUDE].opac.x > 0.01 { CLAUDE as f32 } else { -1.0 }, (self.passo98() % 16) as f32, if self.cl.semana.is_some() { v(3) } else { -1.0 }]]
     }
     fn desenha(&mut self, sinc: bool) {
         self.sujo = false;
@@ -376,6 +376,8 @@ impl App {
                 if q == Acao::Toca { if let Some(m) = musica::ESTADO.lock().unwrap().as_mut() { m.pos = m.agora(); m.lido = Some(Instant::now()); m.tocando = !m.tocando; } self.pinta(MUSICA, false); }
                 return;
             }
+            // sem login não há limite para mostrar: o anel vira o botão que abre o do Claude Code
+            if i == CLAUDE && self.cl.entrar { let (t, k, [x, y, r, _]) = (tam(i, &self.cfg), self.w[i].z.alvo * folga(&self.cfg), anel_claude(&self.cfg)); if (a.dx / k + t.0 / 2.0 - x).hypot(a.dy / k + t.1 / 2.0 - y) < r + 6.0 { claude::entra(); } }
             self.jorro(self.w[i].x.x + a.dx, self.w[i].y.x + a.dy, 6); return;
         }
         let (px, py) = (self.w[i].x.x + projeta(a.vx), self.w[i].y.x + projeta(a.vy)); if self.zoom(i, px, py) { self.texturas(); self.refaz(i); }      // arremessado para um monitor com outro zoom
@@ -407,6 +409,7 @@ fn menu(i: Option<usize>) { unsafe {
         for d in l { let on = c.discos >> (d - b'A') & 1 == 1; let _ = AppendMenuW(s, MF_STRING | if on { MF_CHECKED } else { MF_UNCHECKED }, 100 + (d - b'A') as usize, &HSTRING::from(format!("Disco {}:", d as char))); }
         pop(w!("O que mostrar"), s);
     }
+    if i == Some(CLAUDE) { let _ = AppendMenuW(m, MF_STRING, 72, if app().is_some_and(|a| a.cl.entrar) { w!("Entrar no Claude para ver o limite...") } else { w!("Atualizar o limite agora") }); }
     if let Some(i) = i { pop(w!("Tamanho"), sub(&(0..3).map(|k| (20 + k, NOMES_TAMANHO[k], c.tamanho[i] as usize == k)).collect::<Vec<_>>())); let _ = AppendMenuW(m, MF_STRING, 60 + i, &HSTRING::from(format!("Esconder {}", NOMES[i].to_lowercase()))); }
     let _ = AppendMenuW(m, MF_STRING, 71, if some { w!("Mostrar widgets") } else { w!("Esconder todos") });
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
@@ -429,6 +432,7 @@ fn menu(i: Option<usize>) { unsafe {
         50..=59 => if some { n.ger[ESCONDIDO] = 0; n.ligado = std::array::from_fn(|k| k == id - 50); } else { n.ligado[id - 50] = !n.ligado[id - 50]; },
         60..=69 => n.ligado[id - 60] = false,
         71 => n.ger[ESCONDIDO] = 1 - n.ger[ESCONDIDO],
+        72 => { if a.cl.entrar { claude::entra(); } else { claude::refresca(); } return; }
         80 => { a.verifica(); return; }
         83 => { novidades::relata(a.cfg.tema); return; }
         82 => { novidades::mostra_aviso(novidades::log(None), a.mudo); return; }
@@ -648,7 +652,7 @@ fn main() -> Result<()> { unsafe {
     let mus = if demo() { *musica::ESTADO.lock().unwrap() = Some(musica_demo()); std::sync::mpsc::channel().0 } else { musica::inicia(msg) }; let (t, velho) = (cfg.vista() as u8 as f32, cfg.w98() as u8 as f32);
     let a = Box::leak(Box::new(App { camada, mesa, #[cfg(feature = "filme")] filme: filme::novo(&args), gpu, fundo, w: ws, bolhas: Bolhas::nova(GetTickCount()), e, org: (r.left, r.top), casa: ps, juntos: [[false; N]; N], tema: Mola::nova(t, 0.55, 1.0), retro: Mola::nova(velho, 0.45, 1.0), uniao: Mola::nova(0.0, 0.55, 0.9),
         luz: (Mola::nova(-0.55, 0.5, 1.0), Mola::nova(-0.83, 0.5, 1.0)), fosco: Mola::nova(cfg.f(DESFOQUE), 0.3, 1.0), est: [Mola::nova(0.0, 0.3, 1.0); 8], sdf_mix: Mola::nova(1.0, 0.7, 1.0), arrasto: None, sobre: None, ocultos: false,
-        ini: Instant::now(), ult: Instant::now(), minuto: agora().wMinute, dia: agora().wDay, sis: if demo() { sis_demo() } else { Sis::default() }, sens: sensores::inicia(msg), mus, cl: if demo() { claude::demo() } else { claude::Leitura::default() }, clt: claude::inicia(msg), anel: [Mola::nova(0.0, 0.7, 1.0), Mola::nova(0.0, 0.5, 1.0), Mola::nova(0.0, 0.5, 1.0)], volta: 0, msg, taskbar: RegisterWindowMessageW(w!("TaskbarCreated")), sujo: true, tiques: 0, sempre: std::env::var_os("GOTA_SEMPRE").is_some() || arg("--foto").is_some(), nova: None, busca: Instant::now() + std::time::Duration::from_secs(if std::env::var_os("GOTA_ORIGEM").is_some() { 2 } else { 25 }), mudo: foto.is_some(), fixo: false, log: std::env::var_os("GOTA_LOG").is_some(), conta: (0, 0),
+        ini: Instant::now(), ult: Instant::now(), minuto: agora().wMinute, dia: agora().wDay, sis: if demo() { sis_demo() } else { Sis::default() }, sens: sensores::inicia(msg), mus, cl: if demo() { claude::demo() } else { claude::Leitura::default() }, clt: claude::inicia(msg), anel: [Mola::nova(0.0, 0.7, 1.0), Mola::nova(0.0, 0.5, 1.0), Mola::nova(0.0, 0.5, 1.0), Mola::nova(0.0, 0.7, 1.0)], volta: 0, msg, taskbar: RegisterWindowMessageW(w!("TaskbarCreated")), sujo: true, tiques: 0, sempre: std::env::var_os("GOTA_SEMPRE").is_some() || arg("--foto").is_some(), nova: None, busca: Instant::now() + std::time::Duration::from_secs(if std::env::var_os("GOTA_ORIGEM").is_some() { 2 } else { 25 }), mudo: foto.is_some(), fixo: false, log: std::env::var_os("GOTA_LOG").is_some(), conta: (0, 0),
         calmo: PASSO_CALMO, amostras: 12.0, lentos: 0, sem_ambiente: false, na_bateria: false, andava: false, cfg }));
     APP = a; let a = app().unwrap(); a.mira(); for m in &mut a.est { m.fixa(m.alvo); }
     a.mede(false); a.hora(false);
@@ -689,6 +693,10 @@ fn main() -> Result<()> { unsafe {
             else if let Some((x, y)) = s.strip_prefix("mouse:").and_then(|t| t.split_once(',')) { tela::finge(x.parse().unwrap_or(0), y.parse().unwrap_or(0)); }
             else if let Some((k, v)) = s.strip_prefix("env:").and_then(|t| t.split_once(':')) { std::env::set_var(k, v); a.confere(); painel::confere(); }      // GOTA_ZOOM ou GOTA_TEXTO mudando com o app aberto
             else if s == "ola" { SendMessageW(a.msg, WM_OLA, None, None); } else if s == "sai" { PostQuitMessage(0); } else if s.is_empty() {}
+            else if let Some(t) = s.strip_prefix("clica:") {      // aperta e solta no ponto (-1 a 1) de um widget
+                let v: Vec<f32> = t.split(',').filter_map(|x| x.parse().ok()).collect(); let i = v[0] as usize; let (hx, hy) = a.meia(i);
+                tela::finge((a.w[i].x.x + v[1] * hx) as i32 + a.org.0, (a.w[i].y.x + v[2] * hy) as i32 + a.org.1); for m in [WM_LBUTTONDOWN, WM_LBUTTONUP] { SendMessageW(a.w[i].hwnd, m, None, None); }
+            }
             else if let Some(t) = s.strip_prefix("leva:") {      // pega o widget num ponto (-1 a 1), arrasta até (x, y) da tela em 0,5 s e solta parado
                 let v: Vec<f32> = t.split(',').filter_map(|x| x.parse().ok()).collect(); let i = v[0] as usize; let (hx, hy) = a.meia(i); let (x0, y0) = (a.w[i].x.x + v[1] * hx + a.org.0 as f32, a.w[i].y.x + v[2] * hy + a.org.1 as f32);
                 for k in 0..=40 { let s = (k as f32 / 30.0).min(1.0); tela::finge((x0 + (v[3] - x0) * s) as i32, (y0 + (v[4] - y0) * s) as i32); SendMessageW(a.w[i].hwnd, if k == 0 { WM_LBUTTONDOWN } else { WM_MOUSEMOVE }, None, None); quadro(a); std::thread::sleep(std::time::Duration::from_millis(16));
@@ -696,7 +704,7 @@ fn main() -> Result<()> { unsafe {
                 SendMessageW(a.w[i].hwnd, WM_LBUTTONUP, None, None);
             }
             else { let mut c = a.cfg.clone(); c.aplica(&s.replace(';', "\n")); a.muda(c, false); }
-            println!("[{s}] painel={:?} claude={:?} centros={:?} {}", painel::lugar(), a.cl.titulo, a.w.iter().map(|w| (w.ligado, (w.x.x + a.org.0 as f32) as i32, (w.y.x + a.org.1 as f32) as i32)).collect::<Vec<_>>(), a.cfg.texto().replace('\n', " "));
+            println!("[{s}] painel={:?} claude={:?} anel={:?} centros={:?} {}", painel::lugar(), a.cl.titulo, a.cl.centro, a.w.iter().map(|w| (w.ligado, (w.x.x + a.org.0 as f32) as i32, (w.y.x + a.org.1 as f32) as i32)).collect::<Vec<_>>(), a.cfg.texto().replace('\n', " "));
         }
         let anda = quadro(a);
         let resta = 1000u32.saturating_sub(prox.elapsed().as_millis() as u32).max(1);

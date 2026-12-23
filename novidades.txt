@@ -1,3 +1,8 @@
+[1.8.1]
+- Widget do Claude: o limite de uso de 5 horas virou o número principal, com a semana no anel de dentro
+- O limite se atualiza sozinho; se faltar entrar na conta, é só clicar no anel
+- Contexto em porcentagem e em tokens na mesma linha
+
 [1.8.0]
 - Widget novo para quem usa o Claude Code: mostra se ele trabalha, espera você ou já respondeu
 - O anel verde gira enquanto ele trabalha e mostra quanto do contexto já foi usado
