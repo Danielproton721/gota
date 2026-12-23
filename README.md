@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Danielproton721/gota/releases/latest"><img src="https://img.shields.io/github/v/release/Danielproton721/gota?style=flat-square&label=vers%C3%A3o&labelColor=2a2a2c&color=e8e8ea" alt="Última versão"></a>
+  <a href="https://github.com/Danielproton721/gota/releases/latest"><img src="https://img.shields.io/github/v/release/Danielproton721/gota?label=vers%C3%A3o&style=flat-square&labelColor=2a2a2c&color=e8e8ea&cacheSeconds=3600" alt="Última versão"></a>
   <img src="https://img.shields.io/badge/Windows%2011-64%20bits-e8e8ea?style=flat-square&labelColor=2a2a2c" alt="Windows 11, 64 bits">
   <img src="https://img.shields.io/badge/Rust-Direct3D%2011-e8e8ea?style=flat-square&labelColor=2a2a2c&logo=rust&logoColor=white" alt="Feito em Rust, com Direct3D 11">
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/licen%C3%A7a-n%C3%A3o%20comercial-e8e8ea?style=flat-square&labelColor=2a2a2c" alt="Licença não comercial"></a>
