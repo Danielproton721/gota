@@ -6,7 +6,7 @@ use crate::pele::Pele;
 use crate::pincel::{ret, rgb, sdf_hora, Cor, Lado::*, Peso::*, Pincel};
 use crate::tela::{self, Tela};
 use crate::ui::*;
-use crate::widgets::{self, N, NOMES, RAIO_DISCO, TRACOS};
+use crate::widgets::{self, CLAUDE, MUSICA, N, NOMES, RAIO_DISCO, TRACOS};
 use std::time::Instant;
 use windows::core::{w, Result, PCWSTR};
 use windows::Win32::Foundation::*;
@@ -23,7 +23,7 @@ const TRILHO: (f32, f32) = (134.0, 206.0);
 
 /// Tudo em que dá para clicar. `E` é ajuste do tema (CANTOS...), `G` é geral; o segundo número é o valor.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Id { Fechar, Tema(u8), Cor(u8), Aba(u8), Barra(usize), E(usize, u8), G(usize, u8), ViraE(usize), ViraG(usize), Widget(usize), Tamanho(usize, u8), Disco(u8), Auto, Padrao, Busca, Relato }
+enum Id { Fechar, Tema(u8), Cor(u8), Aba(u8), Barra(usize), E(usize, u8), G(usize, u8), ViraE(usize), ViraG(usize), Widget(usize), Tamanho(usize, u8), Formato(usize, u8), Disco(u8), Auto, Padrao, Busca, Relato }
 
 pub struct Painel { pub hwnd: HWND, cfg: Config, auto: bool, aba: u8, e: f32, fundo: Pincel, molas: Vec<(u16, Mola)>, sobre: Option<Id>, apertado: Option<Id>, ult: Instant, sdf: (String, Vec<f32>), pronta: Option<(Config, u8, String, Vec<u8>)>, andando: bool,
     /// A cara do painel, o último quadro mostrado e o que está saindo na troca de tema.
@@ -56,8 +56,8 @@ impl Painel {
     fn m(&mut self, k: u16, alvo: f32) -> f32 {
         if let Some((_, m)) = self.molas.iter_mut().find(|x| x.0 == k) { m.alvo = alvo; m.x } else { self.molas.push((k, Mola::nova(alvo, 0.30, 0.88))); alvo }
     }
-    /// Onde fica a escolha de tamanho de cada widget: x e largura. No Vista e no 98 a caixinha vem antes do nome, e sobra espaço para os nomes inteiros.
-    fn tamanhos(&self) -> (f32, f32, [&'static str; 3]) { if self.pele.preta() { (176.0, 156.0, ["P", "M", "G"]) } else { (154.0, 246.0, crate::NOMES_TAMANHO) } }
+    /// Onde ficam o formato e o tamanho de cada widget: x e largura. No Vista e no 98 a caixinha vem antes do nome, e sobra espaço à direita.
+    fn colunas(&self) -> [(f32, f32); 2] { if self.pele.preta() { [(124.0, 92.0), (224.0, 112.0)] } else { [(148.0, 112.0), (270.0, 130.0)] } }
     /// Áreas clicáveis da aba atual: a mesma lista serve ao mouse e ao desenho das seleções.
     fn areas(&self) -> Vec<(Id, [f32; 4])> {
         let mut v = vec![(Id::Fechar, self.pele.area_fechar(L, 34.0)), ];
@@ -76,8 +76,8 @@ impl Painel {
                 seg(&mut v, &|i| Id::G(DOZE, i), 2, 416.0); seg(&mut v, &|i| Id::G(TRACO, i), 3, 456.0); vira(&mut v, Id::ViraG(DATA), 494.0);
             }
             3 => { for (k, _, y) in MEDIDAS { vira(&mut v, Id::ViraG(k), y); } for (i, d) in self.lista().iter().enumerate() { let (x, y) = disco_em(i); v.push((Id::Disco(d.0), [x, y, 120.0, 36.0])); } }
-            _ => { vira(&mut v, Id::ViraG(ESCONDIDO), 318.0); let (x, l, _) = self.tamanhos();
-                for i in 0..N { for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x + l / 3.0 * k as f32, widget_y(i) - 18.0, l / 3.0, 36.0])); } v.push((Id::Widget(i), [20.0, widget_y(i) - 18.0, L - 40.0, 36.0])); } vira(&mut v, Id::Auto, 566.0); }
+            _ => { vira(&mut v, Id::ViraG(ESCONDIDO), 318.0); let [(x, l), (x2, l2)] = self.colunas();
+                for i in 0..N { for k in 0..2u8 { v.push((Id::Formato(i, k), [x + l / 2.0 * k as f32, widget_y(i) - 18.0, l / 2.0, 36.0])); } for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x2 + l2 / 3.0 * k as f32, widget_y(i) - 18.0, l2 / 3.0, 36.0])); } v.push((Id::Widget(i), [20.0, widget_y(i) - 18.0, L - 40.0, 36.0])); } vira(&mut v, Id::Auto, 566.0); if self.cfg.ligado[CLAUDE] { seg(&mut v, &|i| Id::G(ANEL, i), 3, 602.0); } }
         }
         v.push((Id::Padrao, [L / 2.0 - 90.0, 622.0, 180.0, 32.0])); v.push((Id::Busca, BUSCA)); v.push((Id::Relato, RELATO)); v
     }
@@ -93,10 +93,10 @@ impl Painel {
         match id {
             Id::Tema(v) => self.cfg.tema = v, Id::Cor(v) => self.cfg.est[t][COR] = v, Id::Aba(i) => self.aba = i,
             Id::Barra(i) => self.cfg.est[t][i] = ((x - TRILHO.0) / TRILHO.1 * 100.0).round().clamp(0.0, 100.0) as u8,
-            Id::E(i, v) => self.cfg.est[t][i] = v, Id::G(i, v) => self.cfg.ger[i] = v, Id::ViraE(i) => vira(&mut self.cfg.est[t][i]), Id::ViraG(i) => vira(&mut self.cfg.ger[i]),
+            Id::E(i, v) => self.cfg.estilo(i, v), Id::G(i, v) => self.cfg.ger[i] = v, Id::ViraE(i) => vira(&mut self.cfg.est[t][i]), Id::ViraG(i) => vira(&mut self.cfg.ger[i]),
             // com tudo escondido, escolher um widget mostra só ele
             Id::Widget(i) => if self.cfg.ger[ESCONDIDO] == 1 { self.cfg.ger[ESCONDIDO] = 0; self.cfg.ligado = std::array::from_fn(|k| k == i); } else { self.cfg.ligado[i] = !self.cfg.ligado[i]; },
-            Id::Tamanho(i, k) => self.cfg.tamanho[i] = k,
+            Id::Tamanho(i, k) => self.cfg.tamanho[i] = k, Id::Formato(i, k) => self.cfg.formata(i, k == 1),
             Id::Disco(l) => self.cfg.troca_disco(l - b'A'),
             Id::Auto => self.auto = !self.auto, Id::Padrao => self.cfg.restaura(), Id::Fechar | Id::Busca | Id::Relato => {}
         }
@@ -193,11 +193,13 @@ impl Painel {
                 let n = (0..N).filter(|i| c.aparece(*i)).count(); pl.escreve(&mut p, "Mostrar na tela", pl.margem(), 316.0, 15.0, Semi, Esq, forte, 0.0);
                 nota(&mut p, &match n { 0 => "Nenhum widget visível".into(), 1 => format!("1 widget de {N}"), _ => format!("{n} widgets de {N}") }, pl.margem(), 334.0);
                 let v = self.m(50, 1.0 - c.ger[ESCONDIDO] as f32); pl.chave(&mut p, L, if pl.preta() { 320.0 } else { 311.0 }, v); pl.linha(&mut p, 24.0, 348.0, L - 48.0);
-                let (x, l, _) = self.tamanhos(); pl.escreve(&mut p, "Tamanho", x + l / 2.0, 334.0, 13.0, Normal, Meio, suave, 0.0);
+                let col = self.colunas(); for (t, (x, l)) in ["Formato", "Tamanho"].into_iter().zip(col) { pl.escreve(&mut p, t, x + l / 2.0, 334.0, 13.0, Normal, Meio, suave, 0.0); }
                 for i in 0..N { let y = widget_y(i); let v = self.m(51 + i as u16, c.aparece(i) as u8 as f32); let cor = if pl.preta() { rgb(0xffffff, 0.60 + 0.40 * v.clamp(0.0, 1.0)) } else { forte }; pl.escreve(&mut p, NOMES[i], pl.margem(), y + 5.0, 15.0, Normal, Esq, cor, 0.0); pl.chave(&mut p, L, y, v);
-                    let (x, l, nomes) = self.tamanhos(); let k = self.m(62 + i as u16, c.tamanho[i] as f32); pl.seletor(&mut p, x, y - 16.0, l, 32.0, &nomes, k); if !pl.velha() { pl.apaga(&mut p, x, y - 16.0, l, 32.0, 1.0 - v); } }
+                    let (f, k) = (self.m(130 + i as u16, c.quadrado(i) as u8 as f32), self.m(62 + i as u16, c.tamanho[i] as f32)); pl.seletor(&mut p, col[0].0, y - 16.0, col[0].1, 32.0, &["2×1", "1×1"], f); pl.seletor(&mut p, col[1].0, y - 16.0, col[1].1, 32.0, &["P", "M", "G"], k);
+                    if !pl.velha() { for (x, l) in col { pl.apaga(&mut p, x, y - 16.0, l, 32.0, 1.0 - v); } } }
                 pl.linha(&mut p, 24.0, 542.0, L - 48.0);
                 com_chave(&mut p, "Iniciar com o Windows", 566.0); let v = self.m(61, self.auto as u8 as f32); pl.chave(&mut p, L, 566.0, v);
+                if c.ligado[CLAUDE] { rot(&mut p, "Anel do Claude", 602.0); let v = self.m(43, c.ger[ANEL] as f32); pl.seletor(&mut p, 134.0, 586.0, 266.0, 32.0, &["Pulsa", "Só gira", "Parado"], v); }
             }
         }
         let aperto = |j: &mut Self, i: u16, id: Id| j.m(120 + i, (j.apertado == Some(id) && j.sobre == Some(id)) as u8 as f32); let sobre = |j: &Self, id: Id| (j.sobre == Some(id)) as u8 as f32;
@@ -214,7 +216,7 @@ impl Painel {
     }
     fn cartao(&mut self, p: &mut Pincel, y: f32, i: u8, player: bool) {
         let campo = if player { PLAYER } else { ROSTO }; let x = 20.0 + 130.0 * i as f32; let id = Id::E(campo, i); let pl = self.pele;
-        let v = self.m(70 + i as u16 + 3 * player as u16, (self.cfg.e(campo) == i) as u8 as f32).clamp(0.0, 1.0); let q = (self.sobre == Some(id)) as u8 as f32;
+        let v = self.m(70 + i as u16 + 3 * player as u16, (self.cfg.e(campo) == i && !(player && self.cfg.quadrado(MUSICA))) as u8 as f32).clamp(0.0, 1.0); let q = (self.sobre == Some(id)) as u8 as f32;
         let desce = pl.cartao(p, [x, y, 120.0, 74.0], 15.0, v, q); let cx = x + 60.0;
         let nomes = match (player, pl.velha()) { (true, _) => ["Completo", "Compacto", "Capa grande"], (_, true) => ["Digital", "Texto", "Ponteiros"], _ => ["Vidro", "Placa", "Ponteiros"] };
         let (t, f) = if pl.preta() { (rgb(0xffffff, 0.92), rgb(0xffffff, 0.24)) } else { (rgb(0x1b4552, 0.95), rgb(0x1b4552, 0.24)) };

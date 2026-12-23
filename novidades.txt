@@ -1,3 +1,8 @@
+[1.9.0]
+- Cada widget pode ser largo (2×1) ou quadrado (1×1), na aba Widgets ou com o botão direito nele
+- Anel do Claude: girar e pulsar, só girar ou ficar parado
+- Dois quadrados lado a lado têm a largura de um largo, e tudo se encaixa
+
 [1.8.1]
 - Widget do Claude: o limite de uso de 5 horas virou o número principal, com a semana no anel de dentro
 - O limite se atualiza sozinho; se faltar entrar na conta, é só clicar no anel

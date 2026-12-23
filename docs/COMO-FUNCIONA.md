@@ -11,7 +11,8 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
 - **Personalizar**: clique no ícone da bandeja, ou abra o Gota de novo. Tem quatro abas:
   - *Vidro*: cantos, desfoque, opacidade, refração, prisma, luz nas bordas, sombra e bolhas. No Windows 98 a aba vira *Janela*: cor do título, opacidade e sombra.
   - *Estilos*: relógio (vidro, placa, ponteiros), 12 ou 24 horas, traço, data, e player (completo, compacto, capa grande).
-  - *Widgets*: quais aparecem na tela, o tamanho de cada um e iniciar com o Windows.
+  - *Widgets*: quais aparecem na tela, o formato (2×1 ou 1×1) e o tamanho de cada um, iniciar com o Windows e o efeito do anel do Claude.
+    O 1×1 tem 180 de lado: dois, com o vão de 20 entre eles, dão os 380 de um 2×1. No relógio, o 1×1 é o estilo de ponteiros. Quem está encostado numa borda da tela continua encostado ao mudar de formato.
   - *Desempenho*: processador, placa de vídeo, memória RAM, temperaturas e quais discos aparecem (até seis).
   - No rodapé ficam a versão instalada e o botão *Verificar atualização*, que vira *Atualizar para a x.y.z* quando há versão nova. *Relatar bug* abre um formulário no site.
 

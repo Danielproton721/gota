@@ -123,7 +123,7 @@ impl App {
             CLAUDE if velho => retro::claude(&mut p, &self.cl, c),
             CLAUDE => widgets::claude(&mut p, &self.cl, c),
             RELOGIO => relogio(&mut p, &t, c),
-            CALENDARIO => calendario(&mut p, &t, c.vista()),
+            CALENDARIO => calendario(&mut p, &t, c),
             SISTEMA => sistema(&mut p, &self.sis, c),
             _ => { let m = musica::ESTADO.lock().unwrap().clone().unwrap_or_default(); if velho { retro::musica(&mut p, &m, c) } else { musica(&mut p, &m, c) } }
         }
@@ -197,8 +197,8 @@ impl App {
         if muda { self.pinta(SISTEMA, false); } painel::acorda();
     }
     fn do_claude(&mut self) { let Some(l) = claude::estado() else { return }; let anima = l.titulo != self.cl.titulo && !self.cl.titulo.is_empty(); self.cl = l; self.aponta(); self.pinta(CLAUDE, anima); }
-    /// Leva o anel do Claude ao estado atual; com as animações do Windows desligadas ele fica parado.
-    fn aponta(&mut self) { let m = self.cl.modo; let anda = !self.sem_ambiente; for (m, a) in self.anel.iter_mut().zip([self.cl.anel.unwrap_or(0.0).min(1.0), (anda && m == claude::Modo::Trabalha) as u8 as f32, (anda && m == claude::Modo::Espera) as u8 as f32, self.cl.semana.unwrap_or(0.0).min(1.0)]) { m.alvo = a; } }
+    /// Leva o anel do Claude ao estado atual; com as animações do Windows desligadas ele fica parado, e a pessoa pode tirar o pulso ou os dois.
+    fn aponta(&mut self) { let m = self.cl.modo; let anda = !self.sem_ambiente; let efeito = self.cfg.ger[ANEL]; for (m, a) in self.anel.iter_mut().zip([self.cl.anel.unwrap_or(0.0).min(1.0), (anda && efeito < 2 && m == claude::Modo::Trabalha) as u8 as f32, (anda && efeito == 0 && m == claude::Modo::Espera) as u8 as f32, self.cl.semana.unwrap_or(0.0).min(1.0)]) { m.alvo = a; } }
     /// O anel está girando ou pulsando? No 98 ele anda aos pulos, oito por segundo, e só esses quadros contam.
     fn gira(&self) -> bool { self.w[CLAUDE].ligado && (self.anel[1].x > 0.01 || self.anel[2].x > 0.01) }
     fn passo98(&self) -> u32 { (self.tempo() * 8.0) as u32 }
@@ -324,8 +324,8 @@ impl App {
     }
     /// Única porta de entrada das preferências: compara com o que está valendo e só refaz o que mudou.
     fn muda(&mut self, mut novo: Config, grava: bool) {
-        novo.pos = self.cfg.pos; novo.escala = self.cfg.escala; let v = std::mem::replace(&mut self.cfg, novo); let c = self.cfg.clone();
-        let cresce = v.tamanho != c.tamanho; let (outro, novas) = if cresce { self.afere() } else { ([false; N], false) };
+        novo.pos = self.cfg.pos; novo.escala = self.cfg.escala; let bordas: [_; N] = std::array::from_fn(|i| self.encostado(i)); let v = std::mem::replace(&mut self.cfg, novo); let c = self.cfg.clone();
+        let formou: [bool; N] = std::array::from_fn(|i| v.tema == c.tema && v.quadrado(i) != c.quadrado(i)); let cresce = v.tamanho != c.tamanho || formou.contains(&true); let (outro, novas) = if cresce { self.afere() } else { ([false; N], false) };
         let novos: [bool; N] = std::array::from_fn(|i| c.aparece(i) && !self.w[i].ligado);
         self.mira();
         let troca = v.tema != c.tema; if troca { retro::solta(); if c.w98() { self.bolhas.v.clear(); self.uniao.fixa(0.0); } }
@@ -333,6 +333,7 @@ impl App {
         let recuo = folga(&v) != folga(&c);       // segue a barra de cantos direto: com transição, o texto apareceria dobrado
         for i in 0..N {
             let forma = tam(i, &v) != tam(i, &c) || outro[i];
+            if formou[i] { self.encosta(i, bordas[i]); }
             if forma { self.limpa(i); self.prende(i); self.janela_no_lugar(i); }
             let estilo = match i { RELOGIO => v.e(ROSTO) != c.e(ROSTO) || v.ger[DOZE] != c.ger[DOZE] || v.ger[TRACO] != c.ger[TRACO] || v.ger[DATA] != c.ger[DATA], MUSICA => v.e(PLAYER) != c.e(PLAYER), SISTEMA => v.ger[PROC..=GRAUS] != c.ger[PROC..=GRAUS] || v.discos != c.discos, _ => false };
             if geral || forma || estilo { self.pinta(i, true); if troca && v.w98() != c.w98() { self.w[i].mistura.fixa(1.0); } } else if recuo || novas { self.pinta(i, false); }
@@ -343,6 +344,7 @@ impl App {
         if cresce || novos.contains(&true) { self.arruma(); for i in 0..N { if novos[i] { let w = &mut self.w[i]; w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } }      // quem aparece já nasce no lugar
         if self.precisa_fundo() && !self.ocultos { let _ = self.fundo.retoma(); }
         if troca { novidades::veste(); for i in 0..N { if self.w[i].ligado { let (x, y) = (self.w[i].x.x, self.w[i].y.x); self.jorro(x, y, 3); } } }
+        if v.ger[ANEL] != c.ger[ANEL] { self.aponta(); }
         if v.discos != c.discos || v.ger[PROC..=GRAUS] != c.ger[PROC..=GRAUS] { self.mede(false); }
         self.sujo = true; if grava { self.guarda(); } painel::atualiza(&self.cfg);
         if v != self.cfg { self.ve_se_aparece(); }
@@ -354,6 +356,14 @@ impl App {
         let r = tela::em(px as i32 + self.org.0, py as i32 + self.org.1).trab; let l = |v: i32, o: i32| (v - o) as f32;
         let (x0, x1, y0, y1) = (l(r.left, self.org.0) + hx + g, l(r.right, self.org.0) - hx - g, l(r.top, self.org.1) + hy + g, l(r.bottom, self.org.1) - hy - g);
         (x0, x1.max(x0), y0, y1.max(y0))
+    }
+    /// Em que bordas da tela o widget está encostado: -1 (esquerda ou cima), 1 (direita ou baixo) ou 0, em cada eixo.
+    fn encostado(&self, i: usize) -> (i8, i8) {
+        let (x, y) = self.casa[i]; let (x0, x1, y0, y1) = self.limites(i, x, y); let m = 6.0 * self.w[i].z.alvo; let lado = |v: f32, a: f32, b: f32| if (v - a).abs() < m { -1 } else if (v - b).abs() < m { 1 } else { 0 }; (lado(x, x0, x1), lado(y, y0, y1))
+    }
+    /// Mudou de formato: quem estava encostado numa borda continua encostado nela; os outros ficam no mesmo centro.
+    fn encosta(&mut self, i: usize, (a, b): (i8, i8)) {
+        let (x, y) = self.casa[i]; let (x0, x1, y0, y1) = self.limites(i, x, y); let em = |l: i8, v: f32, a: f32, b: f32| match l { -1 => a, 1 => b, _ => v }; self.casa[i] = (em(a, x, x0, x1), em(b, y, y0, y1));
     }
     fn prende(&mut self, i: usize) { let (x, y) = (self.w[i].x.alvo, self.w[i].y.alvo); let (x0, x1, y0, y1) = self.limites(i, x, y); self.w[i].x.alvo = x.clamp(x0, x1); self.w[i].y.alvo = y.clamp(y0, y1); }
     fn guarda(&mut self) { for i in 0..N { self.cfg.pos[i] = Some((self.w[i].x.alvo + self.org.0 as f32, self.w[i].y.alvo + self.org.1 as f32)); self.cfg.escala[i] = self.w[i].z.alvo; } if !self.mudo { self.cfg.grava(); } }
@@ -410,6 +420,8 @@ fn menu(i: Option<usize>) { unsafe {
         pop(w!("O que mostrar"), s);
     }
     if i == Some(CLAUDE) { let _ = AppendMenuW(m, MF_STRING, 72, if app().is_some_and(|a| a.cl.entrar) { w!("Entrar no Claude para ver o limite...") } else { w!("Atualizar o limite agora") }); }
+    if i == Some(CLAUDE) { pop(w!("Efeito do anel"), sub(&(0..3).map(|k| (25 + k, ["Girar e pulsar", "Só girar", "Parado"][k], c.ger[ANEL] as usize == k)).collect::<Vec<_>>())); }
+    if let Some(i) = i { pop(w!("Formato"), sub(&[(23, "Largo (2×1)", !c.quadrado(i)), (24, "Quadrado (1×1)", c.quadrado(i))])); }
     if let Some(i) = i { pop(w!("Tamanho"), sub(&(0..3).map(|k| (20 + k, NOMES_TAMANHO[k], c.tamanho[i] as usize == k)).collect::<Vec<_>>())); let _ = AppendMenuW(m, MF_STRING, 60 + i, &HSTRING::from(format!("Esconder {}", NOMES[i].to_lowercase()))); }
     let _ = AppendMenuW(m, MF_STRING, 71, if some { w!("Mostrar widgets") } else { w!("Esconder todos") });
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
@@ -427,7 +439,9 @@ fn menu(i: Option<usize>) { unsafe {
         1 => { let _ = painel::abre(n, inicia_com_windows(None), false); return; }
         10..=19 => n.tema = (id - 10) as u8,
         20..=22 => if let Some(i) = i { n.tamanho[i] = (id - 20) as u8; },
-        30..=49 => n.ger[id - 30] = 1 - n.ger[id - 30],
+        23..=24 => if let Some(i) = i { n.formata(i, id == 24); },
+        25..=27 => n.ger[ANEL] = (id - 25) as u8,
+        30..=39 => n.ger[id - 30] = 1 - n.ger[id - 30],
         100..=125 => n.troca_disco((id - 100) as u8),
         50..=59 => if some { n.ger[ESCONDIDO] = 0; n.ligado = std::array::from_fn(|k| k == id - 50); } else { n.ligado[id - 50] = !n.ligado[id - 50]; },
         60..=69 => n.ligado[id - 60] = false,

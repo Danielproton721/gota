@@ -47,7 +47,7 @@
   </tr>
 </table>
 
-### Relógio e player, em três formatos cada
+### Relógio e player, em três estilos cada
 
 <table>
   <tr>
@@ -61,6 +61,18 @@
     <td><img src="docs/player-capa.webp" alt="Player com a capa do disco em destaque"><br><sub><b>Capa grande</b>: o disco em destaque</sub></td>
   </tr>
 </table>
+
+### Largo ou quadrado
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/formato-liquid.webp" alt="Tema Liquid Glass: Desempenho e Claude quadrados, lado a lado, em cima do player largo"></td>
+    <td width="33%"><img src="docs/formato-vista.webp" alt="Tema Windows Vista: Calendário e player quadrados em cima do widget do Claude largo"></td>
+    <td width="33%"><img src="docs/formato-98.webp" alt="Tema Windows 98: Desempenho e player quadrados em cima do calendário largo"></td>
+  </tr>
+</table>
+
+Cada widget em 2×1 ou 1×1. Dois quadrados lado a lado têm a largura de um largo, e tudo se encaixa.
 
 ### Desempenho do PC
 
@@ -83,7 +95,7 @@ Uso do processador, da placa de vídeo e da memória RAM, com temperaturas. O es
   </tr>
 </table>
 
-Para quem usa o [Claude Code](https://code.claude.com/docs): quanto do limite de 5 horas e da semana você já usou, o que ele está fazendo agora, o contexto da sessão e os tokens novos de hoje. Com várias sessões abertas, aparece primeiro a que precisa de você.
+Para quem usa o [Claude Code](https://code.claude.com/docs): quanto do limite de 5 horas e da semana você já usou, o que ele está fazendo agora, o contexto da sessão e os tokens novos de hoje. Com várias sessões abertas, aparece primeiro a que precisa de você. O anel pode girar e pulsar, só girar ou ficar parado.
 
 O limite se atualiza sozinho: o Gota roda o comando oficial `/usage` do Claude Code instalado no PC, que não gasta tokens, a cada 5 minutos enquanto você usa e a cada 30 quando está parado. Precisa do Claude Code do terminal, 2.1.292 ou mais novo, com um plano que tenha limite. Se faltar entrar na conta, clique no anel: ele abre o login do próprio Claude Code.
 
@@ -95,7 +107,7 @@ O resto vem dos arquivos que o Claude Code já deixa no PC. O Gota não abre as 
   <tr>
     <td width="25%"><img src="docs/painel-vidro.webp" alt="Aba Vidro: cantos, desfoque, opacidade, refração e prisma"></td>
     <td width="25%"><img src="docs/painel-estilos.webp" alt="Aba Estilos: formatos do relógio e do player"></td>
-    <td width="25%"><img src="docs/painel-widgets.webp" alt="Aba Widgets: quais aparecem na tela e o tamanho de cada um"></td>
+    <td width="25%"><img src="docs/painel-widgets.webp" alt="Aba Widgets: quais aparecem na tela, o formato e o tamanho de cada um"></td>
     <td width="25%"><img src="docs/painel-desempenho.webp" alt="Aba Desempenho: medidas, temperaturas e discos"></td>
   </tr>
 </table>
@@ -105,7 +117,7 @@ O resto vem dos arquivos que o Claude Code já deixa no PC. O Gota não abre as 
 - **Vidro de verdade.** A refração segue a lei de Snell e funciona sobre qualquer papel de parede, inclusive os animados do Wallpaper Engine.
 - **Widgets que se fundem.** Chegue um perto do outro e eles se juntam como gotas. Ao soltar, cada um encaixa no alinhamento do vizinho.
 - **Música do que já está tocando.** Mostra e controla qualquer player que use os controles de mídia do Windows, como Spotify e navegador.
-- **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra e bolhas, mais o tamanho de cada widget: pequeno, médio ou grande. Cada tema guarda os próprios ajustes, e o painel, o menu e os avisos mudam de cara junto.
+- **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra e bolhas, mais o formato (2×1 ou 1×1) e o tamanho de cada widget. Cada tema guarda os próprios ajustes, e o painel, o menu e os avisos mudam de cara junto.
 - **Certo em cada monitor.** Cada widget segue o zoom do monitor em que está e o tamanho de texto escolhido no Windows. O painel abre na tela em que você clicou.
 - **Leve.** Menos de 1% do processador e cerca de 50 MB de memória, medidos num Ryzen 5 2400G com RTX 3050. Se uma janela cobre os widgets, ele para de desenhar.
 - **Um arquivo só.** O instalador tem 1 MB, não pede administrador e sai por Configurações > Aplicativos.

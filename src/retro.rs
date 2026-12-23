@@ -47,15 +47,18 @@ fn topo(c: &Config) -> f32 { if c.ger[PROC] + c.ger[VIDEO] + c.ger[MEMO] > 0 { 1
 
 /// Fechar e ajustar, no título: os dois da janela Data/Hora original, e os dois funcionam.
 fn controles(l: f32) -> [(Acao, [f32; 4]); 2] { [(Acao::Esconde, [l - 22.0, 5.0, 17.0, 15.0]), (Acao::Ajusta, [l - 41.0, 5.0, 17.0, 15.0])] }
-fn botoes(e: usize) -> [(Acao, [f32; 4]); 3] {
+fn botoes(c: &Config) -> [(Acao, [f32; 4]); 3] {
     let f = |x: f32, y: f32, l: f32, a: f32, v: f32| [(Acao::Anterior, [x, y, l, a]), (Acao::Toca, [x + l + v, y, l, a]), (Acao::Proxima, [x + 2.0 * (l + v), y, l, a])];
-    match e { 0 => f(240.0, 30.0, 42.0, 38.0, 2.0), 1 => f(260.0, 30.0, 36.0, 46.0, 1.0), _ => f(14.0, 316.0, 72.0, 26.0, 2.0) }
+    match c.e(PLAYER) { _ if c.quadrado(MUSICA) => f(84.0, 66.0, 27.4, 32.0, 2.0), 0 => f(240.0, 30.0, 42.0, 38.0, 2.0), 1 => f(260.0, 30.0, 36.0, 46.0, 1.0), _ => f(14.0, 316.0, 72.0, 26.0, 2.0) }
 }
 const FOLHAS: [(Acao, [f32; 4]); 5] = [(Acao::MesMais, [111.0, 31.0, 18.0, 9.5]), (Acao::MesMenos, [111.0, 40.5, 18.0, 9.5]), (Acao::AnoMais, [111.0, 58.0, 18.0, 9.5]), (Acao::AnoMenos, [111.0, 67.5, 18.0, 9.5]), (Acao::Hoje, [9.0, 83.0, 122.0, 96.0])];
+/// No 1×1 só cabe o contador do mês; clicar no nome dele volta para hoje.
+const FOLHAS_1X1: [(Acao, [f32; 4]); 3] = [(Acao::MesMais, [152.0, 29.0, 18.0, 9.5]), (Acao::MesMenos, [152.0, 38.5, 18.0, 9.5]), (Acao::Hoje, [8.0, 27.0, 142.0, 23.0])];
+fn folhas(c: &Config) -> &'static [(Acao, [f32; 4])] { if c.quadrado(CALENDARIO) { &FOLHAS_1X1 } else { &FOLHAS } }
 /// O botão em (x, y), em unidades do widget.
 pub fn acao(i: usize, c: &Config, x: f32, y: f32) -> Option<Acao> {
     let em = |r: &[f32; 4]| x >= r[0] - 1.0 && x < r[0] + r[2] + 1.0 && y >= r[1] - 1.0 && y < r[1] + r[3] + 1.0;
-    let b = botoes(c.e(PLAYER) as usize); controles(tam(i, c).0).into_iter().chain(b.into_iter().filter(|_| i == MUSICA)).chain(FOLHAS.into_iter().filter(|_| i == CALENDARIO)).find(|b| em(&b.1)).map(|b| b.0)
+    let b = botoes(c); controles(crate::widgets::tam(i, c).0).into_iter().chain(b.into_iter().filter(|_| i == MUSICA)).chain(folhas(c).iter().copied().filter(|_| i == CALENDARIO)).find(|b| em(&b.1)).map(|b| b.0)
 }
 
 // ---------- peças ----------
@@ -197,24 +200,44 @@ pub fn relogio(p: &mut Pincel, t: &SYSTEMTIME, c: &Config, solida: bool) {
 /// Dia da semana do primeiro dia do mês (0 = domingo).
 fn comeco(a: i32, m: i32) -> i32 { let (a, m) = if m < 3 { (a - 1, m + 9) } else { (a, m - 3) }; let d = 365 * a + a / 4 - a / 100 + a / 400 + (153 * m + 2) / 5; (d + 3).rem_euclid(7) }
 pub fn calendario(p: &mut Pincel, t: &SYSTEMTIME, c: &Config) {
-    janela(p, CALENDARIO, 380.0, 188.0, "Calendário", c, false); let cor = CORES[c.e(COR) as usize].1;
+    let quad = c.quadrado(CALENDARIO); let (l, a) = crate::widgets::tam(CALENDARIO, c); janela(p, CALENDARIO, l, a, "Calendário", c, false); let cor = CORES[c.e(COR) as usize].1;
     let n = t.wYear as i32 * 12 + t.wMonth as i32 - 1 + FOLHA.0.load(Relaxed); let (ano, mes) = (n.div_euclid(12), n.rem_euclid(12) + 1); let atual = ano == t.wYear as i32 && mes == t.wMonth as i32;
     // mês e ano em contadores, como na janela Data/Hora; o dia grande traz o calendário de volta para hoje
-    campo(p, 9.0, 29.0, 122.0, 23.0, BRANCO); let q = r(p, 12.0, 32.0, 97.0, 17.0); cheio(p, q, cor); letra(p, &maiuscula(MESES[mes as usize - 1]), 15.0, 45.0, 12.0, Normal, Esq, BRANCO, 90.0);
-    campo(p, 9.0, 56.0, 122.0, 23.0, BRANCO); letra(p, &ano.to_string(), 15.0, 72.0, 12.0, Normal, Esq, PRETO, 0.0);
-    for (k, q) in FOLHAS.into_iter().take(4) { let (x, y) = botao(p, q, APERTO.load(Relaxed) == cod(CALENDARIO, k)); let (x, y) = ((x * p.e).round() as i32, (y * p.e).round() as i32); pontos(p, if matches!(k, Acao::MesMais | Acao::AnoMais) { &["..#..", ".###.", "#####"] } else { &["#####", ".###.", "..#.."] }, x, y, PRETO); }
-    campo(p, 9.0, 83.0, 122.0, 96.0, BRANCO); letra(p, &t.wDay.to_string(), 70.0, 146.0, 66.0, Forte, Meio, PRETO, 0.0); letra(p, &maiuscula(DIAS[t.wDayOfWeek as usize]), 70.0, 168.0, 12.0, Normal, Meio, PRETO, 112.0);
-    campo(p, 138.0, 29.0, 233.0, 150.0, BRANCO); let q = r(p, 140.0, 31.0, 229.0, 19.0); cheio(p, q, CINZA); let (x0, cel) = (158.0, 32.2);
-    for (i, d) in ["D", "S", "T", "Q", "Q", "S", "S"].iter().enumerate() { letra(p, d, x0 + i as f32 * cel, 45.0, 12.0, Normal, Meio, BRANCO, 0.0); }
-    let primeiro = comeco(ano, mes); let n = dias_no_mes(ano as u16, mes as u16) as i32; let alt = 126.0 / ((primeiro + n + 6) / 7).max(5) as f32;
+    if quad { campo(p, 8.0, 27.0, 164.0, 23.0, BRANCO); let q = r(p, 11.0, 30.0, 139.0, 17.0); cheio(p, q, cor); letra(p, &format!("{} {ano}", maiuscula(MESES[mes as usize - 1])), 14.0, 43.0, 12.0, Normal, Esq, BRANCO, 132.0); }
+    else { campo(p, 9.0, 29.0, 122.0, 23.0, BRANCO); let q = r(p, 12.0, 32.0, 97.0, 17.0); cheio(p, q, cor); letra(p, &maiuscula(MESES[mes as usize - 1]), 15.0, 45.0, 12.0, Normal, Esq, BRANCO, 90.0);
+    campo(p, 9.0, 56.0, 122.0, 23.0, BRANCO); letra(p, &ano.to_string(), 15.0, 72.0, 12.0, Normal, Esq, PRETO, 0.0); }
+    for &(k, q) in folhas(c).iter().filter(|f| f.0 != Acao::Hoje) { let (x, y) = botao(p, q, APERTO.load(Relaxed) == cod(CALENDARIO, k)); let (x, y) = ((x * p.e).round() as i32, (y * p.e).round() as i32); pontos(p, if matches!(k, Acao::MesMais | Acao::AnoMais) { &["..#..", ".###.", "#####"] } else { &["#####", ".###.", "..#.."] }, x, y, PRETO); }
+    if !quad { campo(p, 9.0, 83.0, 122.0, 96.0, BRANCO); letra(p, &t.wDay.to_string(), 70.0, 146.0, 66.0, Forte, Meio, PRETO, 0.0); letra(p, &maiuscula(DIAS[t.wDayOfWeek as usize]), 70.0, 168.0, 12.0, Normal, Meio, PRETO, 112.0); }
+    // folha do mês: campo, faixa das letras, primeira coluna, largura da coluna e altura de todas as linhas
+    let (f, faixa, x0, cel, resto) = if quad { ([8.0, 53.0, 164.0, 119.0], 16.0, 22.0, 22.7, 99.0) } else { ([138.0, 29.0, 233.0, 150.0], 19.0, 158.0, 32.2, 126.0) };
+    campo(p, f[0], f[1], f[2], f[3], BRANCO); let q = r(p, f[0] + 2.0, f[1] + 2.0, f[2] - 4.0, faixa); cheio(p, q, CINZA);
+    for (i, d) in ["D", "S", "T", "Q", "Q", "S", "S"].iter().enumerate() { letra(p, d, x0 + i as f32 * cel, f[1] + faixa / 2.0 + 6.5, 12.0, Normal, Meio, BRANCO, 0.0); }
+    let primeiro = comeco(ano, mes); let n = dias_no_mes(ano as u16, mes as u16) as i32; let alt = resto / ((primeiro + n + 6) / 7).max(5) as f32;
     for d in 1..=n {
-        let k = primeiro + d - 1; let (x, y) = (x0 + (k % 7) as f32 * cel, 51.0 + ((k / 7) as f32 + 0.5) * alt); let hoje = atual && d == t.wDay as i32;
-        if hoje { let q = r(p, x - 11.0, y - 8.5, 22.0, 17.0); cheio(p, q, cor); }
+        let k = primeiro + d - 1; let (x, y) = (x0 + (k % 7) as f32 * cel, f[1] + faixa + 3.0 + ((k / 7) as f32 + 0.5) * alt); let hoje = atual && d == t.wDay as i32;
+        if hoje { let (m, h) = if quad { (10.0, 7.5) } else { (11.0, 8.5) }; let q = r(p, x - m, y - h, 2.0 * m, 2.0 * h); cheio(p, q, cor); }
         letra(p, &d.to_string(), x, y + 4.4, 12.0, Normal, Meio, if hoje { BRANCO } else { PRETO }, 0.0);
     }
 }
 
+/// O 1×1: até quatro medidas em visores de luz verde; com mais, uma lista de barras em blocos.
+fn sistema_1x1(p: &mut Pincel, s: &Sis, c: &Config) {
+    janela(p, SISTEMA, LADO, LADO, "Sistema", c, false); let v = celulas(s, c); let n = v.len() as f32; let tinta = CORES[c.e(COR) as usize].1;
+    if v.is_empty() { letra(p, "Escolha o que", 90.0, 94.0, 12.0, Normal, Meio, PRETO, 0.0); letra(p, "mostrar", 90.0, 110.0, 12.0, Normal, Meio, PRETO, 0.0); return; }
+    let h = ((144.0 - 4.0 * (n - 1.0)) / n).min(68.0).floor(); let topo = if n > 4.0 { 28.0 } else { 28.0 + (144.0 - h * n - 4.0 * (n - 1.0)) / 2.0 };
+    for (i, m) in v.into_iter().enumerate() {
+        let f = m.uso.unwrap_or(0.0); let por = m.uso.map_or("–".into(), |f| format!("{:.0}%", f * 100.0)); let cor = |alto: bool, c: u32| if alto { 0xff3020 } else { c };
+        if n > 4.0 {
+            let alt = 144.0 / n; let y = topo + alt * i as f32; let b = (alt - 4.0).min(13.0); letra(p, &m.curto, 10.0, y + alt / 2.0 + 4.4, 12.0, Normal, Esq, PRETO, 0.0); letra(p, &por, 170.0, y + alt / 2.0 + 4.4, 12.0, Normal, Dir, PRETO, 0.0);
+            blocos(p, 40.0, y + (alt - b) / 2.0, 94.0, b, 0.0, f, if f > 0.9 { 0xb01010 } else { tinta }); continue;
+        }
+        let y = topo + (h + 4.0) * i as f32; let grande = h > 60.0; campo(p, 10.0, y, 160.0, h, PRETO); let base = y + if grande { 34.0 } else { h * 0.48 };
+        let w = letra(p, &m.curto, 18.0, base, 12.0, Normal, Esq, 0x00a000, 0.0); letra(p, &m.mini, 26.0 + w, base, 12.0, Normal, Esq, cor(m.quente, 0x00a000), 60.0); letra(p, &por, 162.0, base, if grande { 24.0 } else { 14.0 }, Normal, Dir, cor(f > 0.9, 0x00e000), 0.0);
+        let aceso = (f * 24.0).round() as i32; for k in 0..24 { let q = r(p, 18.0 + 6.0 * k as f32, y + (h * 0.62).floor(), 4.0, (h * 0.24).round()); cheio(p, q, if k < aceso { cor(f > 0.9, 0x00e000) } else { 0x003800 }); }
+    }
+}
 pub fn sistema(p: &mut Pincel, s: &Sis, c: &Config) {
+    if c.quadrado(SISTEMA) { return sistema_1x1(p, s, c); }
     let (l, a) = tam(SISTEMA, c); janela(p, SISTEMA, l, a, "Monitor do sistema", c, false);
     let v = medidas(s, c); let n = v.len() as f32; if v.is_empty() && discos(c).count() == 0 { letra(p, "Escolha o que mostrar em Personalizar", 190.0, 60.0, 12.0, Normal, Meio, PRETO, 340.0); return; }
     // visores pretos com barra de luz verde; acima de 90% (ou 85 °C) ficam vermelhos
@@ -233,7 +256,11 @@ pub fn sistema(p: &mut Pincel, s: &Sis, c: &Config) {
 
 /// O visor preto leva o anel de luzes, que vem da placa de vídeo; o número verde fica no meio dele.
 pub fn claude(p: &mut Pincel, s: &Leitura, c: &Config) {
-    let (l, a) = tam(CLAUDE, c); janela(p, CLAUDE, l, a, "Claude", c, false); let [x, y, ..] = anel_claude(c);
+    let (l, a) = crate::widgets::tam(CLAUDE, c); janela(p, CLAUDE, l, a, "Claude", c, false); let [x, y, ..] = anel_claude(c);
+    if c.quadrado(CLAUDE) {
+        campo(p, 10.0, 28.0, 160.0, 104.0, PRETO); letra(p, &s.centro, x, y + 5.0, if s.entrar { 12.0 } else { 14.0 }, Normal, Meio, 0x00e000, 0.0); letra(p, s.legenda, x, 125.0, 12.0, Normal, Meio, 0x00a000, 0.0);
+        letra(p, &s.titulo, 90.0, 150.0, 12.0, Forte, Meio, PRETO, 164.0); letra(p, &resumo_claude(s), 90.0, 167.0, 12.0, Normal, Meio, PRETO, 164.0); return;
+    }
     campo(p, 10.0, 30.0, 104.0, 126.0, PRETO); letra(p, &s.centro, x, y + if s.entrar { 4.5 } else { 6.0 }, if s.entrar { 12.0 } else { 18.0 }, Normal, Meio, 0x00e000, 0.0); letra(p, s.legenda, x, 147.0, 12.0, Normal, Meio, 0x00a000, 96.0);
     letra(p, &s.titulo, 126.0, 43.0, 12.0, Forte, Esq, PRETO, 244.0); letra(p, &s.sub, 126.0, 60.0, 12.0, Normal, Esq, PRETO, 244.0);
     for (i, (n, v)) in s.linhas.iter().enumerate() { let y = 69.0 + 22.0 * i as f32; letra(p, n, 126.0, y + 14.5, 12.0, Normal, Esq, PRETO, 60.0); campo(p, 186.0, y, 184.0, 21.0, BRANCO); letra(p, v, 192.0, y + 14.8, 12.0, Normal, Esq, PRETO, 172.0); }
@@ -246,7 +273,7 @@ pub fn trama(p: &mut Pincel, q: R) {
         let i = (b as usize * p.w + a as usize) * 4; let k = (B[((y / u % 4) * 4 + x / u % 4) as usize] + 0.5) / 16.0; for v in &mut p.px[i..i + 3] { *v = (((*v as f32 / 255.0 * 7.0 + k).floor() / 7.0).min(1.0) * 255.0) as u8; } } }
 }
 pub fn musica(p: &mut Pincel, t: &Tocando, c: &Config) {
-    let e = c.e(PLAYER) as usize; let (l, a) = tam(MUSICA, c); janela(p, MUSICA, l, a, "CD Player", c, false); let cor = CORES[c.e(COR) as usize].1;
+    let e = c.e(PLAYER) as usize; let (l, a) = crate::widgets::tam(MUSICA, c); janela(p, MUSICA, l, a, "CD Player", c, false); let cor = CORES[c.e(COR) as usize].1;
     let (ti, ar) = if t.ativo { (t.titulo.as_str(), t.artista.as_str()) } else { ("Nada tocando", "Dê play em qualquer app") }; let tem = t.ativo && t.dur > 0.0; let f = if tem { (t.agora() / t.dur).clamp(0.0, 1.0) } else { 0.0 };
     let min = |s: f32| { let s = s.max(0.0) as u32; format!("{:02}:{:02}", s / 60, s % 60) };
     let capa = |p: &mut Pincel, x: f32, y: f32, l: f32| {
@@ -256,6 +283,7 @@ pub fn musica(p: &mut Pincel, t: &Tocando, c: &Config) {
     };
     let linha = |p: &mut Pincel, s: &str, x: f32, y: f32, l: f32, cor: u32| { campo(p, x, y, l, 21.0, cor); letra(p, s, x + 6.0, y + 14.8, 12.0, Normal, Esq, PRETO, l - 12.0); };
     match e {
+        _ if c.quadrado(MUSICA) => { capa(p, 10.0, 30.0, 68.0); campo(p, 84.0, 30.0, 86.0, 32.0, PRETO); letra(p, &if tem { min(t.agora()) } else { "--:--".into() }, 127.0, 54.0, 22.0, Normal, Meio, 0xa0a000, 0.0); linha(p, ti, 10.0, 104.0, 160.0, BRANCO); linha(p, ar, 10.0, 128.0, 160.0, FACE); blocos(p, 10.0, 154.0, 160.0, 15.0, 0.0, f, cor); }
         0 => {
             capa(p, 10.0, 30.0, 89.0); campo(p, 107.0, 30.0, 126.0, 38.0, PRETO); letra(p, &if tem { min(t.agora()) } else { "--:--".into() }, 170.0, 58.0, 26.0, Normal, Meio, 0xa0a000, 0.0);
             for (y, r, s, c) in [(74.0, "Artista:", ar, FACE), (98.0, "Faixa:", ti, BRANCO)] { letra(p, r, 151.0, y + 14.8, 12.0, Normal, Dir, PRETO, 0.0); linha(p, s, 156.0, y, 214.0, c); }
@@ -267,7 +295,7 @@ pub fn musica(p: &mut Pincel, t: &Tocando, c: &Config) {
         _ => { capa(p, 14.0, 30.0, 220.0); linha(p, ti, 14.0, 254.0, 220.0, BRANCO); linha(p, ar, 14.0, 277.0, 220.0, FACE); blocos(p, 14.0, 301.0, 220.0, 12.0, 0.0, f, cor); }
     }
     let tinta = if t.ativo { PRETO } else { CINZA };
-    for (k, q) in botoes(e) {
+    for (k, q) in botoes(c) {
         let (x, y) = botao(p, q, APERTO.load(Relaxed) == cod(MUSICA, k)); let tri = |x: f32, d: f32| [(x - 4.0 * d, y - 7.0), (x + 4.0 * d, y), (x - 4.0 * d, y + 7.0)];
         let barra = |p: &mut Pincel, x: f32, l: f32| { let q = r(p, x, y - 7.0, l, 14.0); cheio(p, q, tinta); };
         match k { Acao::Toca if t.tocando => { barra(p, x - 6.0, 4.0); barra(p, x + 2.0, 4.0); } Acao::Toca => poligono(p, &[(x - 5.0, y - 8.0), (x + 6.0, y), (x - 5.0, y + 8.0)], tinta),

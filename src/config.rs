@@ -1,5 +1,5 @@
 //! Preferências em texto simples (gota.cfg), ao lado do executável. Cada tema guarda os próprios ajustes de aparência.
-use crate::widgets::{CLAUDE, N};
+use crate::widgets::{CLAUDE, MUSICA, N, RELOGIO};
 use std::path::PathBuf;
 
 /// Uma opção numérica: nome no arquivo, valor máximo e padrão em cada tema.
@@ -39,14 +39,17 @@ pub const PROC: usize = 6;
 pub const VIDEO: usize = 7;
 pub const MEMO: usize = 8;
 pub const GRAUS: usize = 9;    // temperaturas
-pub const NG: usize = 10;
+pub const ANEL: usize = 10;    // efeito do anel do Claude: 0 = gira e pulsa, 1 = só gira, 2 = parado
+pub const NG: usize = 11;
 const GERAL: [Opcao; NG] = [("bolhas", 2, [0; NT]), ("doze_horas", 1, [0; NT]), ("traco", 2, [2; NT]), ("data", 1, [1; NT]), ("escondido", 1, [0; NT]), ("avisos", 1, [1; NT]),
-    ("processador", 1, [1; NT]), ("placa_de_video", 1, [1; NT]), ("memoria", 1, [1; NT]), ("temperaturas", 1, [1; NT])];
+    ("processador", 1, [1; NT]), ("placa_de_video", 1, [1; NT]), ("memoria", 1, [1; NT]), ("temperaturas", 1, [1; NT]), ("anel_do_claude", 2, [0; NT])];
 
 #[derive(Clone, PartialEq)]
 pub struct Config { pub tema: u8, pub est: [[u8; NE]; NT], pub ger: [u8; NG], pub pos: [Option<(f32, f32)>; N],
     /// Pequeno, médio ou grande (0 a 2), um por widget.
     pub tamanho: [u8; N],
+    /// Largo, 2×1 (0), ou quadrado, 1×1 (1). O do relógio é o estilo dele: o de ponteiros já é quadrado.
+    pub formato: [u8; N],
     /// Escala em que cada posição foi gravada: se o zoom mudou desde então, os vizinhos se reacomodam.
     pub escala: [f32; N], pub ligado: [bool; N],
     /// Versão que o usuário escolheu pular.
@@ -60,7 +63,7 @@ fn arquivo() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_
 
 impl Config {
     pub fn padrao() -> Self {
-        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], tamanho: [1; N], escala: [0.0; N], ligado: std::array::from_fn(|i| i != CLAUDE || crate::claude::existe()), pula: String::new(), discos: 0 }
+        Self { tema: LIQUID, est: [0, 1, 2].map(|t| ESTILO.map(|o| o.2[t])), ger: GERAL.map(|o| o.2[0]), pos: [None; N], tamanho: [1; N], formato: [0; N], escala: [0.0; N], ligado: std::array::from_fn(|i| i != CLAUDE || crate::claude::existe()), pula: String::new(), discos: 0 }
     }
     /// Ajuste de aparência do tema em uso.
     pub fn e(&self, i: usize) -> u8 { self.est[self.tema as usize][i] }
@@ -72,10 +75,17 @@ impl Config {
     pub fn digitos(&self) -> bool { self.e(ROSTO) == 0 && !self.w98() }
     pub fn disco(&self) -> bool { self.e(ROSTO) == 2 && !self.w98() }
     pub fn aparece(&self, i: usize) -> bool { self.ligado[i] && self.ger[ESCONDIDO] == 0 }
+    pub fn quadrado(&self, i: usize) -> bool { if i == RELOGIO { self.e(ROSTO) == 2 } else { self.formato[i] == 1 } }
+    pub fn formata(&mut self, i: usize, quadrado: bool) {
+        use std::sync::atomic::{AtomicU8, Ordering::Relaxed}; static LARGO: [AtomicU8; NT] = [const { AtomicU8::new(0) }; NT];      // o estilo que o relógio tinha antes dos ponteiros
+        let t = self.tema as usize; if i != RELOGIO { self.formato[i] = quadrado as u8; } else if quadrado != self.quadrado(i) { if quadrado { LARGO[t].store(self.est[t][ROSTO], Relaxed); } self.est[t][ROSTO] = if quadrado { 2 } else { LARGO[t].load(Relaxed) }; }
+    }
+    /// Escolher um estilo de player desfaz o quadrado, que tem desenho próprio.
+    pub fn estilo(&mut self, i: usize, v: u8) { self.est[self.tema as usize][i] = v; if i == PLAYER { self.formato[MUSICA] = 0; } }
     /// Mostra ou tira um disco (0 = A) do widget de desempenho, até o limite que cabe nele.
     pub fn troca_disco(&mut self, i: u8) { let b = 1 << i; if self.discos & b != 0 || (self.discos.count_ones() as usize) < crate::widgets::MAX_DISCOS { self.discos ^= b; } }
     /// Aparência do tema atual de volta ao original; posições e widgets ligados ficam.
-    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.tema as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS] { self.ger[i] = g[i]; } }
+    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.tema as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS, ANEL] { self.ger[i] = g[i]; } }
 
     pub fn le() -> Self { let mut c = Self::padrao(); c.aplica(&std::fs::read_to_string(arquivo()).unwrap_or_default()); c }
     pub fn aplica(&mut self, texto: &str) {
@@ -92,6 +102,7 @@ impl Config {
             // até a 1.6 havia um tamanho só, que valia para todos
             else if k == "tamanho" { if let Some(t) = v.parse::<u8>().ok().filter(|t| *t < 3) { self.tamanho = [t; N]; } }
             else if let Some(i) = k.strip_prefix("tamanho").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) { if let Some(t) = v.parse::<u8>().ok().filter(|t| *t < 3) { self.tamanho[i] = t; } }
+            else if let Some(i) = k.strip_prefix("formato").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N && *i != RELOGIO) { if let Some(f) = v.parse::<u8>().ok().filter(|f| *f < 2) { self.formato[i] = f; } }
             else if let Some(i) = k.strip_prefix("escala").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) { if let Some(e) = v.parse::<f32>().ok().filter(|e| (0.3..10.0).contains(e)) { self.escala[i] = e; } }
             else if let Some(i) = k.strip_prefix("widget").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < N) {
                 let p: Vec<&str> = v.split(',').collect();
@@ -105,7 +116,7 @@ impl Config {
         s += &format!("discos={}\n", (0..26u8).filter(|i| self.discos >> i & 1 == 1).map(|i| (b'A' + i) as char).collect::<String>());
         if !self.pula.is_empty() { s += &format!("pula={}\n", self.pula); }
         for t in 0..NT { for (o, v) in ESTILO.iter().zip(&self.est[t]) { s += &format!("{}.{}={v}\n", TEMAS[t], o.0); } }
-        for i in 0..N { s += &format!("tamanho{i}={}\n", self.tamanho[i]); if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } if self.escala[i] > 0.0 { s += &format!("escala{i}={:.3}\n", self.escala[i]); } }
+        for i in 0..N { s += &format!("tamanho{i}={}\n", self.tamanho[i]); if i != RELOGIO { s += &format!("formato{i}={}\n", self.formato[i]); } if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } if self.escala[i] > 0.0 { s += &format!("escala{i}={:.3}\n", self.escala[i]); } }
         s
     }
     pub fn grava(&self) { let _ = std::fs::write(arquivo(), self.texto()); }
