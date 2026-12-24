@@ -43,6 +43,9 @@ não aparece na tela, não vai para o `gota.cfg` e não segue redirecionamento. 
 
 O texto das conversas não é guardado nem enviado, e as credenciais do Claude e do Codex nunca são abertas.
 
+**Atrás dos programas.** Os widgets ficam logo acima da janela dos ícones e abaixo de todo o resto. A ordem é conferida a cada segundo e a cada troca de programa: descer é na hora, e subir junto com a área de trabalho (Win+D) espera 0,12 s, porque um clique nela pode trazê-la para a frente por um instante.
+O Windows não deixa um programa comum se encaixar atrás da janela de outro aberto como administrador, como fazem algumas docas. Nesse caso o Gota se encaixa pela própria área de trabalho.
+
 **Som, no tema Painel.** As barras vêm da saída de áudio do Windows (captura *loopback* do WASAPI), lida só com música tocando e o rádio à vista. Cada trecho vira 24 alturas e é descartado na hora: nada é gravado nem enviado. O volume é o geral do Windows, e o botão acompanha quando ele muda por fora.
 Em tela pequena, os widgets desse tema encolhem até 70% para tudo caber.
 

@@ -18,6 +18,7 @@ use windows::Win32::UI::{Accessibility::*, HiDpi::*, Input::KeyboardAndMouse::*,
 
 const WM_BANDEJA: u32 = WM_APP + 2;
 const WM_REVE: u32 = WM_APP + 3;
+const REVER: std::time::Duration = std::time::Duration::from_millis(120);
 const WM_OLA: u32 = WM_APP + 4;
 
 struct Widget { hwnd: HWND, ligado: bool, x: Mola, y: Mola, escala: Mola, opac: Mola, foco: Mola, lx: Mola, ly: Mola, mistura: Mola, ex: Mola, ey: Mola,
@@ -28,6 +29,8 @@ struct Arrasto { i: usize, dx: f32, dy: f32, inicio: (f32, f32), vx: f32, vy: f3
 struct App {
     /// Camada de vidro e a janela dos ícones do Explorer, que fica logo abaixo dela.
     camada: HWND, mesa: HWND,
+    /// Quando conferir a ordem das janelas de novo, logo depois de um clique ou troca de programa.
+    rever: Option<Instant>,
     #[cfg(feature = "filme")] filme: Option<filme::Filme>,
     cfg: Config, gpu: Gpu, fundo: fundo::Fundo, w: Vec<Widget>, bolhas: Bolhas,
     /// A maior escala entre widgets e monitores: é dela que sai o tamanho das texturas.
@@ -210,7 +213,7 @@ impl App {
     fn tique(&mut self) {
         self.tiques += 1;
         if self.log { eprintln!("tique {} pausado={} quadros do fundo={} desenhos={} bolhas={}", self.tiques, self.ocultos, self.conta.0, self.conta.1, self.bolhas.v.len()); self.conta = (0, 0); }
-        self.encaixa(); if !self.mudo { self.confere(); painel::confere(); } self.ve_se_aparece();
+        self.encaixa(false); if !self.mudo { self.confere(); painel::confere(); } if self.rever.is_none() { self.ve_se_aparece(); }
         if self.tiques % 5 == 0 { self.fundo.confere(); self.energia(); }
         if self.cfg.ger[AVISOS] == 1 && !self.mudo && !demo() && Instant::now() >= self.busca { self.daqui(12.0); novidades::procura(self.msg, false); }
         if self.tiques % 2 == 0 && (painel::aberto() || self.w[SISTEMA].ligado && !self.ocultos) { self.mede(painel::aberto()); }
@@ -286,10 +289,14 @@ impl App {
     }
 
     /// Mantém camada e janelinhas logo acima dos ícones, abaixo de qualquer programa.
-    fn encaixa(&mut self) {
+    /// Descer é na hora. Subir junto com a mesa (Win+D), só com `sobe`: um clique nela pode trazê-la para a frente por
+    /// um instante, e quem subisse junto apareceria por cima dos programas.
+    fn encaixa(&mut self, sobe: bool) {
         if self.mudo { return; }
-        if !unsafe { IsWindow(Some(self.mesa)) }.as_bool() { self.mesa = fundo::mesa().unwrap_or_default(); }
-        let mut v = vec![self.camada]; v.extend(self.w.iter().filter(|w| w.ligado).map(|w| w.hwnd)); fundo::encaixa(self.mesa, &v);
+        if !fundo::vale(self.mesa) { self.mesa = fundo::mesa().unwrap_or_default(); }
+        let mut v = vec![self.camada]; v.extend(self.w.iter().filter(|w| w.ligado).map(|w| w.hwnd));
+        if !sobe && fundo::cobre(self.mesa, &v) { self.rever.get_or_insert_with(|| Instant::now() + REVER); return; }
+        fundo::encaixa(self.mesa, &v);
     }
     fn jorro(&mut self, x: f32, y: f32, n: usize) {
         if self.cfg.ger[BOLHAS] == 2 || self.cfg.solido() { return; }
@@ -400,7 +407,7 @@ impl App {
     fn liga(&mut self, i: usize, sim: bool) {
         if self.w[i].ligado == sim { return; }
         self.w[i].ligado = sim; self.w[i].opac.alvo = sim as u8 as f32; self.w[i].escala.x = if sim { 0.8 } else { 1.0 }; self.w[i].escala.alvo = if sim { 1.0 } else { 0.8 };
-        if !self.mudo { unsafe { let _ = ShowWindow(self.w[i].hwnd, if sim { SW_SHOWNOACTIVATE } else { SW_HIDE }); } self.encaixa(); }
+        if !self.mudo { unsafe { let _ = ShowWindow(self.w[i].hwnd, if sim { SW_SHOWNOACTIVATE } else { SW_HIDE }); } self.encaixa(true); }
         if sim { self.w[i].escala.v = 0.0; if i == RELOGIO { self.hora(false); } self.pinta(i, false); }
     }
     /// Aponta as molas para a aparência pedida.
@@ -667,7 +674,7 @@ unsafe extern "system" fn proc_msg(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
         sensores::WM_SIS => { a.leitura(); LRESULT(0) }
         ia::WM_IA => { a.das_ias(); LRESULT(0) }
         novidades::WM_NOVA => { a.novidade(wp.0 == 1); LRESULT(0) }
-        WM_REVE => { a.encaixa(); a.ve_se_aparece(); LRESULT(0) }
+        WM_REVE => { a.rever = Some(Instant::now() + REVER); a.encaixa(false); LRESULT(0) }
         WM_BANDEJA => { match l.0 as u32 { WM_RBUTTONUP => menu(None), WM_LBUTTONUP => { let _ = painel::abre(a.cfg.clone(), inicia_com_windows(None), false); } _ => {} } LRESULT(0) }
         WM_ENTERMENULOOP => { SetTimer(Some(h), 1, 16, None); LRESULT(0) }          // o vidro continua vivo com o menu aberto
         WM_EXITMENULOOP => { let _ = KillTimer(Some(h), 1); LRESULT(0) }
@@ -774,7 +781,7 @@ fn main() -> Result<()> { unsafe {
         ws.push(Widget { hwnd: h, ligado: cfg.aparece(i), x: m(p.0, 0.42, 0.78), y: m(p.1, 0.42, 0.78), escala: es, opac: op, foco: m(0.0, 0.3, 1.0), lx: m(lt, 0.42, 0.82), ly: m(at, 0.42, 0.82), mistura: m(1.0, 0.45, 1.0), ex: m(1.0, 0.34, 0.5), ey: m(1.0, 0.34, 0.5), z: m(z, 0.42, 0.9), tela: tela::id(p.0 as i32 + r.left, p.1 as i32 + r.top) });
     }
     let parte = foto.is_none() || args.iter().any(|a| a == "--partida"); let mus = if demo() { *musica::ESTADO.lock().unwrap() = Some(musica_demo()); std::sync::mpsc::channel().0 } else { musica::inicia(msg) }; let (t, velho) = (cfg.vista() as u8 as f32, cfg.w98() as u8 as f32);
-    let a = Box::leak(Box::new(App { camada, mesa, #[cfg(feature = "filme")] filme: filme::novo(&args), gpu, fundo, w: ws, bolhas: Bolhas::nova(GetTickCount()), e, org: (r.left, r.top), casa: ps, juntos: [[false; N]; N], tema: Mola::nova(t, 0.55, 1.0), retro: Mola::nova(velho, 0.45, 1.0), uniao: Mola::nova(0.0, 0.55, 0.9),
+    let a = Box::leak(Box::new(App { camada, mesa, rever: None, #[cfg(feature = "filme")] filme: filme::novo(&args), gpu, fundo, w: ws, bolhas: Bolhas::nova(GetTickCount()), e, org: (r.left, r.top), casa: ps, juntos: [[false; N]; N], tema: Mola::nova(t, 0.55, 1.0), retro: Mola::nova(velho, 0.45, 1.0), uniao: Mola::nova(0.0, 0.55, 0.9),
         carro: Mola::nova(cfg.carro() as u8 as f32, 0.5, 1.0), pont: vec![], partida: None, espera: cfg.carro() && cfg.e(PARTIDA) == 1 && parte, parte, antiga: cfg.clone(), antes: zs, som: som::inicia(msg), vol: demo().then_some(0.64), giro: None, diz_vol: 0.0, olha: (false, false), letreiro: 0, deve: false,
         luz: (Mola::nova(-0.55, 0.5, 1.0), Mola::nova(-0.83, 0.5, 1.0)), fosco: Mola::nova(cfg.f(DESFOQUE), 0.3, 1.0), est: [Mola::nova(0.0, 0.3, 1.0); 8], sdf_mix: Mola::nova(1.0, 0.7, 1.0), arrasto: None, sobre: None, ocultos: false,
         ini: Instant::now(), ult: Instant::now(), minuto: agora().wMinute, dia: agora().wDay, sis: if demo() { sis_demo() } else { Sis::default() }, sens: sensores::inicia(msg), mus, ias: if demo() { ia::demo() } else { ia::Leitura::default() }, iat: ia::inicia(msg), anel: [[0.7, 0.5, 0.5, 0.7, 0.4, 0.4].map(|r| Mola::nova(0.0, r, 1.0)); NANEL], volta: 0, msg, taskbar: RegisterWindowMessageW(w!("TaskbarCreated")), sujo: true, tiques: 0, sempre: std::env::var_os("GOTA_SEMPRE").is_some() || arg("--foto").is_some(), nova: None, busca: Instant::now() + std::time::Duration::from_secs(if std::env::var_os("GOTA_ORIGEM").is_some() { 2 } else { 25 }), mudo: foto.is_some(), fixo: false, log: std::env::var_os("GOTA_LOG").is_some(), conta: (0, 0),
@@ -785,7 +792,7 @@ fn main() -> Result<()> { unsafe {
     a.assenta(antes, alturas); for i in 0..N { for j in 0..N { if a.cfg.pos[i].is_none() || a.cfg.pos[j].is_none() { a.juntos[i][j] = false; } } }      // no lugar de fábrica ninguém foi posto em cima do outro de propósito
     if mudou { a.arruma(); for w in &mut a.w { w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } if anota && foto.is_none() { a.guarda(); }      // o zoom mudou desde a última vez
     a.energia(); if demo() { for m in a.anel.iter_mut().flatten() { m.fixa(m.alvo); } } if foto.is_none() { novidades::faxina(); if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--atualizado=")) { novidades::mostra_aviso(novidades::log(Some(v)), false); } }
-    if foto.is_none() { let _ = ShowWindow(camada, SW_SHOWNOACTIVATE); } a.encaixa();
+    if foto.is_none() { let _ = ShowWindow(camada, SW_SHOWNOACTIVATE); } a.encaixa(true);
     let mut nid = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: msg, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_BANDEJA, hIcon: icone(), ..Default::default() };
     for (d, s) in nid.szTip.iter_mut().zip("Gota".encode_utf16()) { *d = s; }
     if foto.is_none() { let _ = Shell_NotifyIconW(NIM_ADD, &nid); }
@@ -810,6 +817,7 @@ fn main() -> Result<()> { unsafe {
             if m.message == WM_QUIT { let _ = Shell_NotifyIconW(NIM_DELETE, &nid); return Ok(()); }
             let _ = TranslateMessage(&m); DispatchMessageW(&m);
         }
+        if a.rever.is_some_and(|t| Instant::now() >= t) { a.rever = None; a.encaixa(true); a.ve_se_aparece(); }
         if prox.elapsed().as_millis() >= 1000 { if foto.is_none() || a.tiques < 2 { a.tique(); }
             // acerta o passo com a virada do segundo: os segundos do relógio andam junto com os do Windows
             let ms = GetLocalTime().wMilliseconds as u64; prox = if ms > 900 { Instant::now() + std::time::Duration::from_millis(1000 - ms) } else { Instant::now().checked_sub(std::time::Duration::from_millis(ms)).unwrap_or_else(Instant::now) }; }
@@ -840,6 +848,7 @@ fn main() -> Result<()> { unsafe {
         let (ev, espera) = if anda { (true, 0) } else if a.ocultos { (true, resta) }
             else if calmo > 0 { (false, resta.min(calmo)) }                                  // ignora o fundo até a hora do próximo quadro
             else if !a.bolhas.v.is_empty() || a.ambiente() || a.vivo() || a.gira() && !a.cfg.w98() { (true, 1) } else if a.gira() { (true, resta.min(60)) } else { (true, resta) };
+        let espera = a.rever.map_or(espera, |t| espera.min(t.saturating_duration_since(Instant::now()).as_millis() as u32 + 1));
         let evs = [evento];
         MsgWaitForMultipleObjectsEx(if ev { Some(&evs[..]) } else { None }, espera, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }

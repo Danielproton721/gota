@@ -29,15 +29,30 @@ pub fn mesa() -> Option<HWND> {
 }
 
 unsafe fn nossa(h: HWND) -> bool { let mut p = 0; GetWindowThreadProcessId(h, Some(&mut p)); p == std::process::id() }
+unsafe fn atras_de(h: HWND, apos: HWND, mais: SET_WINDOW_POS_FLAGS) -> bool { SetWindowPos(h, Some(apos), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING | mais).is_ok() }
+/// Essa janela ainda guarda os ícones? O Wallpaper Engine e as docas trocam os ícones de janela com tudo aberto.
+pub fn vale(mesa: HWND) -> bool { unsafe { IsWindow(Some(mesa)).as_bool() && FindWindowExW(Some(mesa), None, w!("SHELLDLL_DefView"), None).is_ok() } }
+/// A mesa está na frente de alguma das janelas? É assim no Win+D e, por um instante, em alguns cliques nela.
+pub fn cobre(mesa: HWND, janelas: &[HWND]) -> bool { unsafe {
+    let mut p = GetWindow(mesa, GW_HWNDNEXT).unwrap_or_default();
+    while !p.is_invalid() { if janelas.contains(&p) { return true; } p = GetWindow(p, GW_HWNDNEXT).unwrap_or_default(); }
+    false
+} }
 /// Põe as janelas logo acima da mesa, sem mexer no foco. Vale também quando o Win+D traz a mesa para a frente.
 pub fn encaixa(mesa: HWND, janelas: &[HWND]) { unsafe {
-    if mesa.is_invalid() { return; }
+    if mesa.is_invalid() || janelas.is_empty() { return; }
     let (mut p, mut achei) = (GetWindow(mesa, GW_HWNDPREV).unwrap_or_default(), 0);
     while !p.is_invalid() && nossa(p) { if janelas.contains(&p) { achei += 1; } p = GetWindow(p, GW_HWNDPREV).unwrap_or_default(); }
     if achei == janelas.len() { return; }
     // depois de uma janela "sempre visível" viraríamos uma também; HWND_TOP é o alto da camada comum
     let apos = if p.is_invalid() || GetWindowLongPtrW(p, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 { HWND_TOP } else { p };
-    for h in janelas { let _ = SetWindowPos(*h, Some(apos), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING); }
+    if janelas.iter().all(|h| atras_de(*h, apos, Default::default())) { return; }
+    // O Windows não deixa um programa comum se encaixar atrás da janela de um que roda como administrador (o
+    // MyDockFinder, por exemplo), e as nossas ficariam presas na frente de tudo. Então elas vão para trás da mesa e
+    // a mesa desce para trás delas: dá na mesma ordem, sem tocar no vizinho.
+    for h in janelas { atras_de(*h, mesa, Default::default()); }
+    if atras_de(mesa, janelas[0], SWP_ASYNCWINDOWPOS) { return; }
+    while !p.is_invalid() && !janelas.iter().all(|h| atras_de(*h, p, Default::default())) { p = GetWindow(p, GW_HWNDPREV).unwrap_or_default(); }
 } }
 
 pub struct Fundo {

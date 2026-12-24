@@ -1,3 +1,7 @@
+[1.11.1]
+- Corrigido: ao clicar em outra tela, os widgets podiam ficar por cima dos programas, principalmente com uma doca como o MyDockFinder aberta
+- Corrigido: ao voltar do Win+D, os widgets descem na hora para trás dos programas
+
 [1.11.0]
 - Tema novo, o Painel: conta-giros, tanque e rádio, na estética do automobilismo dos anos 2000
 - Relógio e calendário numa tela de calculadora antiga
