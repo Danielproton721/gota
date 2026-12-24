@@ -19,6 +19,8 @@ impl Mola {
         let e = 0.0006 * self.alvo.abs().max(1.0);
         (self.alvo - self.x).abs() < e && self.v.abs() < e * 20.0
     }
+    /// Troca a resposta e o amortecimento sem parar o movimento.
+    pub fn ajusta(&mut self, resposta: f32, amort: f32) { self.resposta = resposta; self.amort = amort; }
     pub fn fixa(&mut self, x: f32) { self.x = x; self.alvo = x; self.v = 0.0; }
 }
 

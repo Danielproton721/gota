@@ -25,8 +25,9 @@ pub const CORES: [(&str, u32, u32); 6] = [("Padrão", 0x000080, 0x1084d0), ("Ver
 
 /// Botão apertado agora: widget e ação (0 = nenhum).
 static APERTO: AtomicU8 = AtomicU8::new(0);
-fn cod(i: usize, a: Acao) -> u8 { i as u8 * 16 + a as u8 + 1 }
+fn cod(i: usize, a: Acao) -> u8 { i as u8 * 20 + a as u8 + 1 }
 pub fn aperta(i: usize, a: Acao) { APERTO.store(cod(i, a), Relaxed); }
+pub fn apertado(i: usize, a: Acao) -> bool { APERTO.load(Relaxed) == cod(i, a) }
 /// Meses entre o que o calendário mostra e hoje, e o segundo do último clique nele.
 static FOLHA: (AtomicI32, AtomicU32) = (AtomicI32::new(0), AtomicU32::new(0));
 pub fn folheia(a: Acao, agora: u32) {

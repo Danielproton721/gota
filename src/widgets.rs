@@ -13,27 +13,29 @@ pub const MUSICA: usize = 3;
 pub const CLAUDE: usize = 4;
 pub const NOMES: [&str; N] = ["Relógio", "Calendário", "Desempenho", "Música", "Limites de IA"];
 /// Espaço reservado para cada um: o maior tamanho entre os estilos.
-pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 188.0), (380.0, 342.0), (380.0, 350.0), (380.0, 358.0)];
+pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 275.0), (580.0, 610.0), (580.0, 350.0), (380.0, 436.0)];
+/// A largura do mais largo de todos: é a da textura que guarda os desenhos.
+pub const MAX_L: f32 = 580.0;
 /// Lado do 1×1: dois deles, com o vão de 20 no meio, dão a largura de um 2×1.
 pub const LADO: f32 = 180.0;
 const TAM_RELOGIO: [(f32, f32); 3] = [(520.0, 224.0), (330.0, 156.0), (224.0, 224.0)];
 const TAM_PLAYER: [(f32, f32); 3] = [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)];
 pub const RAIO_DISCO: f32 = 104.0;
-pub fn tam(i: usize, c: &Config) -> (f32, f32) { if i != RELOGIO && c.quadrado(i) { return (LADO, LADO); } if c.w98() { return crate::retro::tam(i, c); } match i { RELOGIO => TAM_RELOGIO[c.e(ROSTO) as usize], MUSICA => TAM_PLAYER[c.e(PLAYER) as usize], SISTEMA => (380.0, altura_sistema(c)), CLAUDE => (380.0, altura_ias(c)), _ => MAX[i] } }
+pub fn tam(i: usize, c: &Config) -> (f32, f32) { if i != RELOGIO && c.quadrado(i) { return (LADO, LADO); } if c.w98() { return crate::retro::tam(i, c); } if c.carro() { return crate::carro::tam(i, c); } match i { RELOGIO => TAM_RELOGIO[c.e(ROSTO) as usize], MUSICA => TAM_PLAYER[c.e(PLAYER) as usize], SISTEMA => (380.0, altura_sistema(c)), CLAUDE => (380.0, altura_ias(c)), _ => (380.0, 188.0) } }
 /// Anterior, tocar/pausar e próxima: centro e raio, em cada estilo de player.
 const BOTOES: [[(f32, f32, f32); 3]; 3] = [[(136.0, 142.0, 20.0), (190.0, 142.0, 24.0), (244.0, 142.0, 20.0)], [(258.0, 44.0, 18.0), (302.0, 44.0, 22.0), (346.0, 44.0, 18.0)], [(66.0, 315.0, 20.0), (124.0, 315.0, 26.0), (182.0, 315.0, 20.0)]];
 const BOTOES_1X1: [(f32, f32, f32); 3] = [(46.0, 148.0, 15.0), (90.0, 148.0, 19.0), (134.0, 148.0, 15.0)];
 fn botoes(c: &Config) -> [(f32, f32, f32); 3] { if c.quadrado(MUSICA) { BOTOES_1X1 } else { BOTOES[c.e(PLAYER) as usize] } }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Acao { Anterior, Toca, Proxima, Esconde, Ajusta, MesMais, MesMenos, AnoMais, AnoMenos, Hoje }
+pub enum Acao { Anterior, Toca, Proxima, Esconde, Ajusta, MesMais, MesMenos, AnoMais, AnoMenos, Hoje, /** Do som de carro: volume, repetir e ordem aleatória. */ Volume, Repete, Mistura, /** No Painel, o 1×1 passa para a próxima medida. */ Troca }
 /// O botão em (x, y), em unidades do widget.
 pub fn acao(i: usize, c: &Config, x: f32, y: f32) -> Option<Acao> {
-    if c.w98() { return crate::retro::acao(i, c, x, y); } if i != MUSICA { return None; }
+    if c.w98() { return crate::retro::acao(i, c, x, y); } if c.carro() { return crate::carro::acao(i, c, x, y); } if i != MUSICA { return None; }
     botoes(c).iter().position(|b| (x - b.0).hypot(y - b.1) < b.2 + 4.0).map(|k| [Acao::Anterior, Acao::Toca, Acao::Proxima][k])
 }
 pub const TRACOS: [Peso; 3] = [Normal, Semi, Forte];
 /// Quanto o conteúdo encolhe para não vazar por cantos muito redondos.
-pub fn folga(c: &Config) -> f32 { if c.w98() { return 1.0; } let t = ((c.f(CANTOS) - 0.45) / 0.55).clamp(0.0, 1.0); 1.0 - 0.15 * t }
+pub fn folga(c: &Config) -> f32 { if c.solido() { return 1.0; } let t = ((c.f(CANTOS) - 0.45) / 0.55).clamp(0.0, 1.0); 1.0 - 0.15 * t }
 pub fn hora(t: &SYSTEMTIME, c: &Config) -> String { if c.ger[DOZE] == 1 { format!("{}:{:02}", (t.wHour + 11) % 12 + 1, t.wMinute) } else { format!("{:02}:{:02}", t.wHour, t.wMinute) } }
 
 pub const DIAS: [&str; 7] = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
@@ -50,7 +52,7 @@ pub fn agora() -> SYSTEMTIME {
 pub fn musica_demo() -> Tocando {
     let mut capa = vec![0u8; CAPA * CAPA * 4]; let l = CAPA as f32;
     for (i, p) in capa.chunks_mut(4).enumerate() { let (x, y) = ((i % CAPA) as f32 / l - 0.5, (i / CAPA) as f32 / l - 0.5); let v = ((0.5 - crate::ui::gota(x * 1.75, y * 1.75 - 0.04) * l / 1.75).clamp(0.0, 1.0) * 222.0 + 18.0) as u8; p.copy_from_slice(&[v, v, v, 255]); }
-    Tocando { ativo: true, titulo: "Chuva na janela".into(), artista: "Maré Alta".into(), capa, tocando: true, pos: 74.0, dur: 212.0, lido: None }
+    Tocando { ativo: true, titulo: "Chuva na janela".into(), artista: "Maré Alta".into(), capa, tocando: true, pos: 74.0, dur: 212.0, lido: None, faixa: 3, repete: 0, mistura: false, pode: [true; 2] }
 }
 
 /// Uma leitura do computador. Temperaturas em Celsius; None quando o PC não informa.
@@ -133,7 +135,7 @@ pub fn calendario(p: &mut Pincel, t: &SYSTEMTIME, c: &Config) {
 pub struct Medida { pub qual: usize, pub uso: Option<f32>, pub nome: &'static str, pub extra: String, pub quente: bool }
 pub fn gigas(v: f32) -> String { if v >= 1000.0 { format!("{:.1} TB", v / 1024.0).replace('.', ",") } else if v >= 100.0 { format!("{v:.0} GB") } else { format!("{v:.1} GB").replace('.', ",") } }
 /// "7,3 de 16 GB". O Windows informa um pouco menos que o instalado, por isso o total é arredondado.
-fn de_ram(s: &Sis) -> String { let u = gigas(s.ram_gb); if s.ram_max < 1.0 { return u; } format!("{} de {:.0} GB", u.trim_end_matches(" GB"), s.ram_max) }
+pub fn de_ram(s: &Sis) -> String { let u = gigas(s.ram_gb); if s.ram_max < 1.0 { return u; } format!("{} de {:.0} GB", u.trim_end_matches(" GB"), s.ram_max) }
 pub fn medidas(s: &Sis, c: &Config) -> Vec<Medida> {
     let grau = |t: Option<f32>| t.filter(|_| c.ger[GRAUS] == 1).map_or(("em uso".to_string(), false), |t| (format!("{t:.0} °C"), t >= 85.0));
     [(PROC, Some(s.cpu), "Processador", grau(s.cpu_c)), (VIDEO, s.gpu, "Placa de vídeo", grau(s.gpu_c)), (MEMO, Some(s.ram), "Memória RAM", (de_ram(s), false))].into_iter()
@@ -210,7 +212,7 @@ fn blocos(c: &Config) -> ([Option<f32>; NIA], f32) { let mut y = 43.0; let mut v
 fn altura_ias(c: &Config) -> f32 { if ia::ias(c).count() == 0 { 88.0 } else { blocos(c).1 + 1.0 } }
 /// Centro, raio e meia espessura do anel de cada IA, que quem desenha é a placa de vídeo (vidro.hlsl).
 pub fn aneis(c: &Config) -> [Option<[f32; 4]>; NANEL] {
-    if c.w98() { return crate::retro::aneis(c); } let tem: Vec<usize> = ia::ias(c).filter(|k| *k < NANEL).collect();
+    if c.w98() { return crate::retro::aneis(c); } if c.carro() { return crate::carro::aneis(c); } let tem: Vec<usize> = ia::ias(c).filter(|k| *k < NANEL).collect();
     if c.quadrado(CLAUDE) { let y = if c.ger[ia::DEEPSEEK + IA] == 1 { 62.0 } else { 72.0 }; return std::array::from_fn(|k| tem.iter().position(|t| *t == k).map(|i| if tem.len() == 1 { [90.0, 70.0, 45.0, 5.2] } else { [50.0 + 80.0 * i as f32, y, 29.5, 3.7] })); }
     let b = blocos(c).0; std::array::from_fn(|k| b[k].map(|y| [60.0, y + 78.0, 35.7, 4.3]))
 }
@@ -341,10 +343,10 @@ fn nota(p: &mut Pincel, x: f32, y: f32) {
 #[cfg(test)]
 mod testes {
     use super::*;
-    #[test] fn quadrado_encaixa_no_largo() { let mut c = Config::padrao(); for t in 0..NT as u8 { c.tema = t; for i in CALENDARIO..N { c.formato[i] = 0; assert_eq!(tam(i, &c).0, if i == MUSICA && c.e(PLAYER) == 2 { 248.0 } else { 380.0 }); c.formato[i] = 1; assert_eq!(tam(i, &c), (LADO, LADO)); assert!(MAX[i].0 >= LADO && MAX[i].1 >= LADO); } } assert_eq!(2.0 * LADO + 20.0, 380.0); }
+    #[test] fn quadrado_encaixa_no_largo() { let mut c = Config::padrao(); for t in 0..NT as u8 { c.tema = t; for i in CALENDARIO..N { c.formato[i] = 0; assert_eq!(tam(i, &c).0, if i == MUSICA && c.e(PLAYER) == 2 { 248.0 } else if t == PAINEL && (i == MUSICA || i == SISTEMA) { 580.0 } else { 380.0 }); c.formato[i] = 1; assert_eq!(tam(i, &c), (LADO, LADO)); assert!(MAX[i].0 >= LADO && MAX[i].1 >= LADO); } } assert_eq!((2.0 * LADO + 20.0, 3.0 * LADO + 40.0), (380.0, 580.0)); }
     #[test] fn limites_cabem() {
         let mut c = Config::padrao(); for t in 0..NT as u8 { c.tema = t; for q in 0..2 { c.formato[CLAUDE] = q; for m in 0..8u8 { for k in 0..NIA { c.ger[IA + k] = m >> k & 1; } let (l, a) = tam(CLAUDE, &c); assert!(l <= MAX[CLAUDE].0 && a <= MAX[CLAUDE].1, "{t} {q} {m}: {a}");
-            for (k, r) in aneis(&c).iter().enumerate() { assert_eq!(r.is_some(), m >> k & 1 == 1); if let Some([x, y, r, h]) = r { let g = r + h; assert!(x - g >= 8.0 && x + g <= l - 8.0 && y - g >= 8.0 && y + g <= a - 8.0, "{t} {q} {m}"); } } } } }
+            for (k, r) in aneis(&c).iter().enumerate() { let junto = t == PAINEL && q == 1; assert!(r.is_some() == (m >> k & 1 == 1) || junto && r.is_none()); let folga = if t == PAINEL { 2.0 } else { 8.0 }; if let Some([x, y, r, h]) = r { let g = r + h; assert!(x - g >= folga && x + g <= l - folga && y - g >= folga && y + g <= a - folga, "{t} {q} {m}"); } } } } }
     }
     #[test] fn botoes_do_quadrado() {
         let mut c = Config::padrao(); c.formato = [1; N];

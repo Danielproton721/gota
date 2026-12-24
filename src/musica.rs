@@ -2,7 +2,7 @@
 use std::sync::{mpsc::*, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::{Interface, Result};
-use windows::Media::Control::*;
+use windows::Media::{Control::*, MediaPlaybackAutoRepeatMode as Repete};
 use windows::Storage::Streams::IRandomAccessStreamReference;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Imaging::*;
@@ -13,10 +13,12 @@ pub const CAPA: usize = 256;
 pub const WM_MUSICA: u32 = WM_APP + 1;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Cmd { Anterior, Alterna, Proxima }
+pub enum Cmd { Anterior, Alterna, Proxima, /** Nada, a lista, a faixa, nada... */ Repete, Mistura }
 
 #[derive(Default, Clone)]
-pub struct Tocando { pub ativo: bool, pub titulo: String, pub artista: String, pub capa: Vec<u8>, pub tocando: bool, pub pos: f32, pub dur: f32, pub lido: Option<Instant> }
+pub struct Tocando { pub ativo: bool, pub titulo: String, pub artista: String, pub capa: Vec<u8>, pub tocando: bool, pub pos: f32, pub dur: f32, pub lido: Option<Instant>,
+    /// Número da faixa (0 = o player não diz), repetição (0 = não, 1 = a faixa, 2 = a lista), ordem aleatória, e se dá para mudar cada uma.
+    pub faixa: i32, pub repete: u8, pub mistura: bool, pub pode: [bool; 2] }
 impl Tocando { pub fn agora(&self) -> f32 { (self.pos + if self.tocando { self.lido.map_or(0.0, |t| t.elapsed().as_secs_f32()) } else { 0.0 }).min(self.dur) } }
 
 pub static ESTADO: Mutex<Option<Tocando>> = Mutex::new(None);
@@ -34,7 +36,8 @@ pub fn inicia(janela: HWND) -> Sender<Cmd> {
             let espera = if ses.is_some() { 1000 } else { 3000 };
             match rx.recv_timeout(Duration::from_millis(espera)) {
                 Ok(c) => if let Some(s) = &ses {
-                    let r = match c { Cmd::Anterior => s.TrySkipPreviousAsync(), Cmd::Alterna => s.TryTogglePlayPauseAsync(), Cmd::Proxima => s.TrySkipNextAsync() };
+                    let r = match c { Cmd::Anterior => s.TrySkipPreviousAsync(), Cmd::Alterna => s.TryTogglePlayPauseAsync(), Cmd::Proxima => s.TrySkipNextAsync(),
+                        Cmd::Repete => s.TryChangeAutoRepeatModeAsync(match repeticao(s) { 0 => Repete::List, 2 => Repete::Track, _ => Repete::None }), Cmd::Mistura => s.TryChangeShuffleActiveAsync(!aleatoria(s)) };
                     let _ = r.and_then(|a| a.join()); std::thread::sleep(Duration::from_millis(120));
                 },
                 Err(RecvTimeoutError::Timeout) => {}
@@ -45,6 +48,8 @@ pub fn inicia(janela: HWND) -> Sender<Cmd> {
     tx
 }
 type Sessao = GlobalSystemMediaTransportControlsSession;
+fn repeticao(s: &Sessao) -> u8 { match s.GetPlaybackInfo().and_then(|i| i.AutoRepeatMode()).and_then(|v| v.Value()) { Ok(Repete::Track) => 1, Ok(Repete::List) => 2, _ => 0 } }
+fn aleatoria(s: &Sessao) -> bool { s.GetPlaybackInfo().and_then(|i| i.IsShuffleActive()).and_then(|v| v.Value()).unwrap_or(false) }
 fn toca(s: &Sessao) -> bool { s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|p| p == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing) }
 fn escolhe(g: &GlobalSystemMediaTransportControlsSessionManager) -> Option<Sessao> {
     let atual = g.GetCurrentSession().ok();
@@ -68,12 +73,13 @@ fn le(s: Option<&Sessao>, chave: &mut String) -> Result<bool> {
     let k = format!("{titulo}\u{1}{artista}");
     let nova = k != *chave;
     let capa = if nova { p.Thumbnail().ok().and_then(|t| imagem(&t).ok()) } else { None };
+    let (repete, mistura) = (repeticao(s), aleatoria(s)); let pode = s.GetPlaybackInfo().and_then(|i| i.Controls()).map_or([false; 2], |c| [c.IsRepeatEnabled().unwrap_or(false), c.IsShuffleEnabled().unwrap_or(false)]); let faixa = p.TrackNumber().unwrap_or(0).max(0);
     let mut e = ESTADO.lock().unwrap(); let t = e.get_or_insert_with(Default::default);
-    let mudou = nova || t.tocando != tocando || !t.ativo || (t.agora() - pos).abs() > 2.0;
+    let mudou = nova || t.tocando != tocando || !t.ativo || (t.agora() - pos).abs() > 2.0 || (t.repete, t.mistura, t.pode, t.faixa) != (repete, mistura, pode, faixa);
     // capa que ainda não chegou: tenta de novo na próxima volta
     if nova { t.capa = capa.unwrap_or_default(); *chave = if t.capa.is_empty() && !chave.starts_with('\u{2}') { format!("\u{2}{k}") } else { k }; }
     (t.ativo, t.titulo, t.artista, t.tocando, t.pos, t.dur, t.lido) = (true, titulo, artista, tocando, pos, dur, Some(Instant::now()));
-    Ok(mudou)
+    (t.repete, t.mistura, t.pode, t.faixa) = (repete, mistura, pode, faixa); Ok(mudou)
 }
 fn imagem(r: &IRandomAccessStreamReference) -> Result<Vec<u8>> { unsafe {
     let st: IStream = CreateStreamOverRandomAccessStream(&r.OpenReadAsync()?.join()?)?;

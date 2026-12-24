@@ -64,7 +64,7 @@ pub struct Forma<'a> { pub hx: f32, pub hy: f32, pub bisel: f32, pub claro: f32,
 
 /// O papel de parede das prévias: listras no Liquid Glass, céu e colina no Vista, verde-água no Windows 98. `borra` vai de 0 a 1.
 pub fn cenario(tema: u8, a: f32, b: f32, h: f32, borra: f32) -> [f32; 3] {
-    if tema == config::W98 { c3(0x008080) } else if tema == config::VISTA {
+    if tema == config::W98 { c3(0x008080) } else if tema == config::PAINEL { crate::carro::tunel(a, b) } else if tema == config::VISTA {
         let c = mix(c3(0x3f86c6), c3(0xcfe6f2), (b / h + 0.55).clamp(0.0, 1.0)); let m = b - h * 0.14 + h * 0.13 * (a * 0.020 + 0.6).sin();
         mix(c, mix(c3(0x7fae3e), c3(0x33621d), (m / (h * 0.45)).clamp(0.0, 1.0)), suave(-0.6 - 20.0 * borra, 0.6 + 20.0 * borra, m))
     } else { [0.055 + 0.90 * listra(a, b, 30.0, 0.5 + 15.0 * borra); 3] }

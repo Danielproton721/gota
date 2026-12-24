@@ -34,12 +34,12 @@ pub struct Linha { pub ponto: u8, pub nome: &'static str, pub valor: String, pub
 pub struct Ia { pub qual: usize, /** Modelo ou plano, na etiqueta. */ pub plano: String, pub estado: String, pub modo: Modo, /** Os dois anéis, de 0 a 1. */ pub anel: [Option<f32>; 2], /** Anel em âmbar: vai acabar antes de renovar. */ pub alerta: [bool; 2],
     pub centro: String, pub legenda: &'static str, pub linhas: Vec<Linha>, /** Falta entrar no Claude Code para ver o limite: o anel vira botão. */ pub entrar: bool }
 #[derive(Clone, PartialEq, Default, Debug)]
-pub struct Leitura { pub ias: Vec<Ia>, pub hoje: String }
+pub struct Leitura { pub ias: Vec<Ia>, pub hoje: String, /** Milhares de tokens de hoje no Claude. */ pub mil: u64 }
 impl Leitura { pub fn de(&self, k: usize) -> Option<&Ia> { self.ias.iter().find(|i| i.qual == k) } }
 
 pub fn demo() -> Leitura {
     let l = |ponto, nome, valor: &str, lado: &str, alerta| Linha { ponto, nome, valor: valor.into(), lado: lado.into(), alerta };
-    Leitura { hoje: "hoje 1,2 mi de tokens".into(), ias: vec![
+    Leitura { hoje: "hoje 1,2 mi de tokens".into(), mil: 1_247, ias: vec![
         Ia { qual: 0, plano: "Opus 5.6".into(), estado: "Rodando um comando".into(), modo: Modo::Trabalha, anel: [Some(0.58), Some(0.34)], centro: "42%".into(), legenda: "resta",
             linhas: vec![l(0, "Semana", "58%", "renova sáb 17:13", false), l(1, "5 horas", "34%", "renova às 12:22", false), l(2, "Resta", "42%", "cerca de 19% por dia", false), l(3, "Contexto", "38%", "152 de 400 mil", false)], ..Default::default() },
         Ia { qual: CODEX, plano: "Plus".into(), estado: "usado há 6 min".into(), modo: Modo::Parado, anel: [Some(0.61), Some(0.46)], alerta: [false, true], centro: "39%".into(), legenda: "resta",
@@ -219,7 +219,7 @@ impl Leitor {
     fn novo() -> Self { Self { claude: claude::Leitor::novo(), codex: Codex::default() } }
     fn le(&mut self, p: Pedido) -> Leitura {
         let mut l = Leitura::default();
-        if p.quais[0] { if let Some(c) = &mut self.claude { let (i, hoje) = c.le(p.curta); l.hoje = hoje; l.ias.push(i); } } if p.quais[CODEX] { l.ias.push(self.codex.le(p.curta)); } if p.quais[DEEPSEEK] { l.ias.push(deepseek()); } l
+        if p.quais[0] { if let Some(c) = &mut self.claude { let (i, hoje) = c.le(p.curta); l.hoje = hoje; l.mil = c.tokens() / 1000; l.ias.push(i); } } if p.quais[CODEX] { l.ias.push(self.codex.le(p.curta)); } if p.quais[DEEPSEEK] { l.ias.push(deepseek()); } l
     }
 }
 /// Começa a tarefa de leitura; cada pedido só responde (com WM_IA em `msg`) se algo mudou.

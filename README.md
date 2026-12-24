@@ -45,6 +45,10 @@
     <td><img src="docs/tema-98.webp" alt="Widgets e painel no tema Windows 98, com relógio de ponteiros"><br><sub><b>Windows 98</b>: janelas cinza, botões em relevo e calendário que folheia</sub></td>
     <td><img src="docs/tema-98-tijolo.webp" alt="Widgets e painel no tema Windows 98 com o título cor de tijolo e o relógio digital"><br><sub>O mesmo tema com outra cor de título: são seis, aqui com o relógio digital</sub></td>
   </tr>
+  <tr>
+    <td><img src="docs/tema-painel.webp" alt="Widgets e painel no tema Painel: conta-giros, tanques, rádio de carro e relógio de cristal líquido"><br><sub><b>Painel</b>: conta-giros, tanque e rádio, na estética do automobilismo dos anos 2000</sub></td>
+    <td><img src="docs/tema-painel-verde.webp" alt="O mesmo tema com luz verde, tela âmbar e ponteiros brancos"><br><sub>O mesmo tema com luz verde, tela âmbar e ponteiros brancos</sub></td>
+  </tr>
 </table>
 
 ### Relógio e player, em três estilos cada
@@ -66,9 +70,12 @@
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/formato-liquid.webp" alt="Tema Liquid Glass: Desempenho e Limites de IA quadrados, lado a lado, em cima do player largo"></td>
-    <td width="33%"><img src="docs/formato-vista.webp" alt="Tema Windows Vista: Limites de IA e calendário quadrados em cima do Desempenho largo"></td>
-    <td width="33%"><img src="docs/formato-98.webp" alt="Tema Windows 98: Desempenho e player quadrados em cima do calendário largo"></td>
+    <td width="50%"><img src="docs/formato-liquid.webp" alt="Tema Liquid Glass: Desempenho e Limites de IA quadrados, lado a lado, em cima do player largo"></td>
+    <td width="50%"><img src="docs/formato-vista.webp" alt="Tema Windows Vista: Limites de IA e calendário quadrados em cima do Desempenho largo"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/formato-98.webp" alt="Tema Windows 98: Desempenho e player quadrados em cima do calendário largo"></td>
+    <td><img src="docs/formato-painel.webp" alt="Tema Painel: conta-giros do processador e tanque do Claude em cima do relógio de cristal líquido"></td>
   </tr>
 </table>
 
@@ -89,9 +96,12 @@ Uso do processador, da placa de vídeo e da memória RAM, com temperaturas. O es
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/ia-liquid.webp" alt="Widget de limites no tema Liquid Glass: Claude e Codex com dois anéis cada, e o saldo da DeepSeek"></td>
-    <td width="33%"><img src="docs/ia-vista.webp" alt="O mesmo widget no tema Windows Vista"></td>
-    <td width="33%"><img src="docs/ia-98.webp" alt="O mesmo widget no tema Windows 98, com anéis de luzes"></td>
+    <td width="50%"><img src="docs/ia-liquid.webp" alt="Widget de limites no tema Liquid Glass: Claude e Codex com dois anéis cada, e o saldo da DeepSeek"></td>
+    <td width="50%"><img src="docs/ia-vista.webp" alt="O mesmo widget no tema Windows Vista"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/ia-98.webp" alt="O mesmo widget no tema Windows 98, com anéis de luzes"></td>
+    <td><img src="docs/ia-painel.webp" alt="O mesmo widget no tema Painel, com um tanque de combustível e uma tela de cristal líquido por IA"></td>
   </tr>
 </table>
 
@@ -119,11 +129,11 @@ O Gota não abre as credenciais do Claude nem do Codex, não envia suas conversa
 
 - **Vidro de verdade.** A refração segue a lei de Snell e funciona sobre qualquer papel de parede, inclusive os animados do Wallpaper Engine.
 - **Widgets que se fundem.** Chegue um perto do outro e eles se juntam como gotas. Ao soltar, cada um encaixa no alinhamento do vizinho.
-- **Música do que já está tocando.** Mostra e controla qualquer player que use os controles de mídia do Windows, como Spotify e navegador.
+- **Música do que já está tocando.** Mostra e controla qualquer player que use os controles de mídia do Windows, como Spotify e navegador. No tema Painel, o botão gira o volume do Windows e as barras acompanham o som.
 - **Do seu jeito.** Cantos, desfoque, opacidade, refração, prisma, luz, sombra e bolhas, mais o formato (2×1 ou 1×1) e o tamanho de cada widget. Cada tema guarda os próprios ajustes, e o painel, o menu e os avisos mudam de cara junto.
 - **Certo em cada monitor.** Cada widget segue o zoom do monitor em que está e o tamanho de texto escolhido no Windows. O painel abre na tela em que você clicou.
 - **Leve.** Menos de 1% do processador e cerca de 50 MB de memória, medidos num Ryzen 5 2400G com RTX 3050. Se uma janela cobre os widgets, ele para de desenhar.
-- **Um arquivo só.** O instalador tem 1 MB, não pede administrador e sai por Configurações > Aplicativos.
+- **Um arquivo só.** O instalador tem menos de 2 MB, não pede administrador e sai por Configurações > Aplicativos.
 - **Atualiza sozinho, se você quiser.** O app avisa quando sai versão nova, mostra o que mudou e deixa atualizar ou pular.
 
 ## Baixar
@@ -131,7 +141,7 @@ O Gota não abre as credenciais do Claude nem do Codex, não envia suas conversa
 <p align="center">
   <a href="https://github.com/Danielproton721/gota/releases/latest/download/Gota-Instalador.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/baixar-escuro.svg"><img src="docs/baixar-claro.svg" width="250" alt="Baixar para Windows"></picture></a>
   <br>
-  <sub>Windows 11, 64 bits · 1 MB · <a href="https://github.com/Danielproton721/gota/releases">todas as versões</a></sub>
+  <sub>Windows 11, 64 bits · menos de 2 MB · <a href="https://github.com/Danielproton721/gota/releases">todas as versões</a></sub>
 </p>
 
 Abra o instalador, escolha o tema e pronto. Para personalizar, clique na gota ao lado do relógio do Windows.

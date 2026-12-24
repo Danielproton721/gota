@@ -1,5 +1,5 @@
 //! Instalador e desinstalador, no próprio executável do Gota. Instala só para o usuário atual, sem pedir administrador.
-use crate::config::{tema_de, LIQUID, NOMES_TEMA, NT, TEMAS, VISTA, W98};
+use crate::config::{tema_de, Config, LIQUID, PAINEL, NOMES_CURTOS, NT, TEMAS, VISTA, W98};
 use crate::fisica::{Bolhas, Mola};
 use crate::pincel::{ret, rgb, Lado::*, Peso::*, Pincel};
 use crate::ui::*;
@@ -120,7 +120,7 @@ enum Fase { Inicio, Fazendo, Pronto, Erro(String) }
 struct Janela { remover: bool, fase: Fase, tema: u8, sel: [Mola; NT], auto: Mola, mesa: Mola, prog: Mola, aperto: Mola, apertado: Option<Alvo>, sobre: Option<Alvo>, bolhas: Bolhas, fundo: Pincel, e: f32, ult: Instant }
 
 /// Cartões de tema: x do primeiro, largura e distância entre eles.
-const CARTOES: (f32, f32, f32) = (32.0, 118.0, 129.0);
+const CARTOES: (f32, f32, f32) = (28.0, 90.0, 98.0);
 
 /// Placa preta: listras no topo que somem para baixo, entortadas por uma gota. Cor, só a do prisma.
 pub fn placa(e: f32, alt: f32) -> Pincel {
@@ -153,7 +153,7 @@ pub fn placa(e: f32, alt: f32) -> Pincel {
 impl Janela {
     fn nova(remover: bool, e: f32) -> Self {
         let m = |x| Mola::nova(x, 0.32, 0.86);
-        Self { remover, fase: Fase::Inicio, tema: LIQUID, sel: [m(1.0), m(0.0), m(0.0)], auto: m(1.0), mesa: m(0.0), prog: Mola::nova(0.0, 0.9, 1.0), aperto: Mola::nova(0.0, 0.22, 1.0), apertado: None, sobre: None,
+        Self { remover, fase: Fase::Inicio, tema: LIQUID, sel: std::array::from_fn(|i| m((i == 0) as u8 as f32)), auto: m(1.0), mesa: m(0.0), prog: Mola::nova(0.0, 0.9, 1.0), aperto: Mola::nova(0.0, 0.22, 1.0), apertado: None, sobre: None,
             bolhas: Bolhas::nova(77), fundo: placa(e, A), e, ult: Instant::now() }
     }
     fn escolhe(&mut self, t: u8) { self.tema = t; for (i, m) in self.sel.iter_mut().enumerate() { m.alvo = (i as u8 == t) as u8 as f32; } }
@@ -213,9 +213,11 @@ impl Janela {
     fn cartao(&self, p: &mut Pincel, i: usize) {
         let x = CARTOES.0 + CARTOES.2 * i as f32; let sel = self.sel[i].x.clamp(0.0, 1.0); let (w, h) = (CARTOES.1, 100.0); let (cx, cy) = (x + w / 2.0, 252.0 + h / 2.0);
         p.barra(x - 3.0, 249.0, w + 6.0, h + 6.0, 21.0, rgb(0xffffff, 0.95 * sel));
-        let (gw, gh) = (84.0, 42.0); let dy = 286.0 - cy;
+        let (gw, gh) = (68.0, 38.0); let dy = 286.0 - cy;
         if i == W98 as usize {      // área de trabalho verde-água e uma janela
-            let c = c3(0x008080); p.forma_cor(cx, cy, w / 2.0, h / 2.0, |a, b| (ret(a, b, w / 2.0, h / 2.0, 18.0), [c[0], c[1], c[2], 1.0])); crate::retro::exemplo(p, cx - 42.0, 262.0, 84.0, 52.0, "10:09");
+            let c = c3(0x008080); p.forma_cor(cx, cy, w / 2.0, h / 2.0, |a, b| (ret(a, b, w / 2.0, h / 2.0, 18.0), [c[0], c[1], c[2], 1.0])); crate::retro::exemplo(p, cx - 36.0, 262.0, 72.0, 50.0, "10:09");
+        } else if i == PAINEL as usize {      // um conta-giros aceso no escuro
+            p.forma_cor(cx, cy, w / 2.0, h / 2.0, |a, b| { let c = crate::carro::tunel(a, b + 6.0); (ret(a, b, w / 2.0, h / 2.0, 18.0), [c[0], c[1], c[2], 1.0]) }); let mut c = Config::padrao(); c.tema = PAINEL; crate::carro::giros(p, cx, 288.0, 30.0, &c, "", "", Some(0.62));
         } else if i == VISTA as usize {      // céu, colina e uma placa Aero
             let ceu = |a: f32, b: f32| { let c = mix(c3(0x3f86c6), c3(0xcfe6f2), (b / h + 0.55).clamp(0.0, 1.0)); let m = b - 16.0 + 14.0 * (a * 0.022 + 0.6).sin(); if m > 0.0 { mix(c3(0x7fae3e), c3(0x33621d), (m / 46.0).min(1.0)) } else { c } };
             p.forma_cor(cx, cy, w / 2.0, h / 2.0, |a, b| { let c = ceu(a, b); (ret(a, b, w / 2.0, h / 2.0, 18.0), [c[0], c[1], c[2], 1.0]) });
@@ -231,7 +233,7 @@ impl Janela {
         }
         // rótulo sobre uma faixa escura, para ler em cima de qualquer prévia
         p.forma_cor(cx, 338.0, w / 2.0, 14.0, |a, b| (ret(a, b + 338.0 - cy, w / 2.0, h / 2.0, 18.0).max(-b - 14.0), [0.04, 0.04, 0.045, 0.86]));
-        p.texto(NOMES_TEMA[i], cx, 343.0, 13.5, Semi, Meio, BRANCO, 0.0);
+        p.texto(NOMES_CURTOS[i], cx, 343.0, 13.5, Semi, Meio, BRANCO, 0.0);
     }
     fn chave(&self, p: &mut Pincel, y: f32, t: &str, v: f32) { p.texto(t, 34.0, y + 5.0, 16.0, Normal, Esq, BRANCO, 300.0); chave(p, L - 82.0, y, v); }
 }

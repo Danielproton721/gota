@@ -7,9 +7,10 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
 - **Arrastar**: move o widget. Perto de outro, os dois se fundem; ao soltar, ele encaixa no alinhamento do vizinho.
 - **Clicar**: solta bolhas. No widget de música, os botões controlam o player.
 - **No tema Windows 98**: o × do título esconde o widget e o ? abre o painel. No calendário, as setas trocam o mês e o ano, e o dia grande volta para hoje.
+- **No tema Painel**: gire o botão do rádio, ou role a roda do mouse sobre ele, para mudar o volume do Windows. RPT repete e RDM embaralha, se o player aceitar. No 1×1 do desempenho e dos limites, um clique troca o mostrador.
 - **Botão direito** no widget, ou o ícone da gota na bandeja: menu rápido, com esconder um ou todos os widgets, atualizações e novidades.
 - **Personalizar**: clique no ícone da bandeja, ou abra o Gota de novo. Tem cinco abas:
-  - *Vidro*: cantos, desfoque, opacidade, refração, prisma, luz nas bordas, sombra e bolhas. No Windows 98 a aba vira *Janela*: cor do título, opacidade e sombra.
+  - *Vidro*: cantos, desfoque, opacidade, refração, prisma, luz nas bordas, sombra e bolhas. No Windows 98 a aba vira *Janela*: cor do título, opacidade e sombra. No Painel ela vira *Painel*: luz, tela do relógio, ponteiro, brilho, reflexo do vidro, a partida e o tremor na faixa vermelha.
   - *Estilos*: relógio (vidro, placa, ponteiros), 12 ou 24 horas, traço, data, e player (completo, compacto, capa grande).
   - *Widgets*: quais aparecem na tela, o formato (2×1 ou 1×1) e o tamanho de cada um, e iniciar com o Windows.
     O 1×1 tem 180 de lado: dois, com o vão de 20 entre eles, dão os 380 de um 2×1. No relógio, o 1×1 é o estilo de ponteiros. Quem está encostado numa borda da tela continua encostado ao mudar de formato.
@@ -41,6 +42,9 @@ Nada é consultado na internet, então vale o último uso neste PC. Se a janela 
 não aparece na tela, não vai para o `gota.cfg` e não segue redirecionamento. *Tirar chave* e o desinstalador a apagam.
 
 O texto das conversas não é guardado nem enviado, e as credenciais do Claude e do Codex nunca são abertas.
+
+**Som, no tema Painel.** As barras vêm da saída de áudio do Windows (captura *loopback* do WASAPI), lida só com música tocando e o rádio à vista. Cada trecho vira 24 alturas e é descartado na hora: nada é gravado nem enviado. O volume é o geral do Windows, e o botão acompanha quando ele muda por fora.
+Em tela pequena, os widgets desse tema encolhem até 70% para tudo caber.
 
 **Temperaturas.** A da placa de vídeo vem do próprio Windows e vale para NVIDIA, AMD e Intel. A do processador o Windows não entrega
 a programas comuns: o Gota a lê do Core Temp ou do MSI Afterburner quando um deles está aberto, ou da zona térmica da placa-mãe,
@@ -82,8 +86,10 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 
 | Arquivo | Papel |
 |---|---|
-| `src/vidro.hlsl` | o material dos três temas: refração, prisma, bolhas, Aero e a janela cinza |
+| `src/vidro.hlsl` | o material dos quatro temas: refração, prisma, bolhas, Aero, a janela cinza e os ponteiros do Painel |
 | `src/retro.rs` | o tema Windows 98: janelas, botões, relógios, calendário e player |
+| `src/carro.rs` | o tema Painel: mostradores, telas de cristal líquido, rádio e a partida |
+| `src/som.rs` | volume do Windows e as barras do som, só no tema Painel |
 | `src/pele.rs` | a cara do painel e dos avisos em cada tema |
 | `src/fundo.rs` | captura ao vivo do papel de parede (funciona com Wallpaper Engine) |
 | `src/gpu.rs` | Direct3D e DirectComposition |
@@ -106,11 +112,12 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 
 ## Conferência
 
-- `gota.exe --foto saida.bmp [--tema liquid|vista|98] [--espera 2] [--x 1920]` grava uma foto do wallpaper com os widgets.
+- `gota.exe --foto saida.bmp [--tema liquid|vista|98|painel] [--espera 2] [--x 1920]` grava uma foto do wallpaper com os widgets.
 - `--ajuste "liquid.cantos=80;bolhas=2"` muda opções só naquela execução; `--demo` usa dados de exemplo; `--fundo arq.raw` troca o papel de parede.
 - `--ensaio "painel|toque:x0,y0,x1,y1"` clica no painel fora da tela; `--fotos-painel` e `--fotos-instalador <pasta>` gravam as telas.
 - `gota.exe --sensores` escreve no terminal o que o PC entrega: uso, temperaturas e discos.
 - `gota.exe --ia` escreve no terminal o que o widget de limites lê, e quanto tempo leva.
+- `gota.exe --som` mostra por três segundos o volume e as barras que o tema Painel lê.
 - `GOTA_LOG=1` mostra os quadros por segundo; `GOTA_SEMPRE=1` desliga a pausa automática, para medir.
 
 ## Referências

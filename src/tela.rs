@@ -21,6 +21,8 @@ impl Tela {
     fn meia(&self) -> (f32, f32) { ((self.trab.right - self.trab.left) as f32, (self.trab.bottom - self.trab.top) as f32) }
     /// Escala dos widgets: o zoom do monitor vezes o tamanho do texto, sem o relógio passar de meia tela nem a coluna sair dela.
     pub fn widgets(&self) -> f32 { let (l, a) = self.meia(); (self.e * texto()).min(self.e.max((l / 1040.0).min(a / 620.0))) }
+    /// O Painel tem peças maiores: em tela pequena ele encolhe por igual, para tudo caber sem encobrir nada.
+    pub fn painel(&self) -> f32 { let ((l, a), e) = (self.meia(), self.widgets()); (l / e / 1800.0).min(a / e / 980.0).clamp(0.7, 1.0) }
     /// Escala de uma janela do app com `alt` de altura: do tamanho que o texto pede, desde que caiba inteira.
     pub fn janela(&self, alt: f32) -> f32 { (self.e * texto()).min(self.meia().1 / (alt + 24.0)) }
     /// Canto de uma janela de `w` por `h` pixels no meio do monitor.

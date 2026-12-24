@@ -5,6 +5,8 @@
 
 #define MAX_W 6
 #define MAX_B 48
+#define MAX_F 20
+#define MAX_P 14
 
 cbuffer Cena : register(b0) {
     float4 tela;            // largura, altura, tempo, tema (0..1)
@@ -16,6 +18,11 @@ cbuffer Cena : register(b0) {
     float4 A[8];            // anéis do Claude e do Codex, quatro linhas cada: [0] centro (-1..1) e meio tamanho  [1] cheio, girando, chamando, raio  [2] meia espessura, widget (-1 = nenhum), giro no 98, anel de dentro (-1 = nenhum)  [3] âmbar: fora, dentro
     float4 W[MAX_W * 4];    // [0] cx,cy,hx,hy  [1] raio,tipo,mistura,opacidade  [2] atlas uv  [3] foco,raio da placa do relógio,bisel,clarear
     float4 B[MAX_B];        // x,y,raio,brilho
+    float4 carro;           // Painel: ligado, nº de peças, nº de ponteiros, força do reflexo do vidro
+    float4 Meia[MAX_W * 2];        // meia largura e meia altura do widget em pixels; luz acesa (0..1); mistura do conteúdo
+    float4 Peca[MAX_F * 2];    // peças que fazem sombra: [0] centro e meio tamanho  [1] raio, widget, espalhamento e descida da sombra
+    float4 Pont[MAX_P * 2];    // ponteiros: [0] centro, raio, widget  [1] ângulo, comprimento, largura, cor + 8 (último do mostrador) + 16 (tanque)
+    float4 Som[8];            // barras do som: [0] x, base, passo, degrau  [1] quantas, degraus, brilho, widget  [2..7] altura de cada uma
 };
 
 Texture2D fundo : register(t0);
@@ -300,8 +307,62 @@ float4 anel98(float4 a0, float4 a1, float4 a2, float4 a3, float2 q) {
     return float4(corre ? lerp(c, 1, .62) : pisca || i < round(a1.x * 16) ? c : c * .25, 1);
 }
 
+// ---------- Painel ----------
+static const float3 CLARO[4] = { float3(1, .353, .271), float3(1, .965, .902), float3(1, .690, .290), float3(.427, 1, .627) };
+static const float3 FORTE[4] = { float3(.941, .110, .063), float3(.847, .788, .682), float3(1, .478, .071), float3(.071, .776, .325) };
+float4 cobre(float4 r, float4 o) { return r * (1 - o.a) + o; }
+/// Um ponteiro aceso, com o halo e o rastro atrás dele. `u` é o ponto a partir do eixo.
+float4 ponteiro(float2 u, float4 a, float4 b, float ac) {
+    float r = a.z; int k = (int)b.w; float3 claro = CLARO[k & 3], forte = FORTE[k & 3]; float2 d; sincos(b.x, d.y, d.x);
+    float x = dot(u, d), y = u.y * d.x - u.x * d.y, fim = r * b.y, t = saturate((x + r * .2) / (fim + r * .2)), meia = lerp(r * .026, r * .008, t) * b.z;
+    float corpo = max(abs(y) - meia, max(-r * .2 - x, x - fim)), px = saturate(.5 - corpo); if ((k & 16) && u.y > r * .186) return 0;      // a ponta de trás some atrás da placa do tanque
+    float g = -atan2(y, x), ro = length(u); float rastro = g > 0 && g < .22 && ro < fim * .96 && ro > r * .1 ? .27 * (1 - g / .22) * b.z : 0;
+    float halo = .62 * exp(-max(corpo, 0) / (r * .034)) * carro.x; float4 o = float4(forte, 1) * max(rastro, halo) * ac * step(ro, r * .985);
+    return cobre(o, float4(lerp(forte, claro, saturate(x / fim)) * lerp(.30, 1, ac), 1) * px);
+}
+/// O miolo por cima do ponteiro e o reflexo da tampa de vidro.
+float4 tampa(float2 u, float r) {
+    float ro = length(u), m = r * .115; float4 o = float4(0, 0, 0, .55) * saturate(1 - (ro - m) / (r * .06));
+    if (ro < m + 1) { float t = saturate(length(u + r * float2(.04, .05)) / (r * .13)); float3 c = t < .6 ? lerp(float3(.29, .278, .263), float3(.106, .102, .098), t / .6) : lerp(float3(.106, .102, .098), .031, (t - .6) / .4); o = cobre(o, float4(c, 1) * saturate(m - ro + .5)); }
+    float2 v = u - r * float2(-.1, -.72), w = float2(v.x * .984 - v.y * .179, v.x * .179 + v.y * .984) / (r * float2(1.02, .62)); float l = length(w);
+    float f = .17 * carro.w * saturate(1 - (u.y + r) / (r * 1.1)) * saturate((1 - l) * r * .62 + .5) * saturate(r * .99 - ro + .5); return cobre(o, float4(1, .98, .933, 1) * f);
+}
+float caixaD(float2 q, float2 h, float r) { q = abs(q) - h + r; return min(max(q.x, q.y), 0) + length(max(q, 0)) - r; }
+float4 painel(float2 p) {
+    float4 r = 0;
+    [loop] for (int i = 0; i < (int)geral.x; i++) {
+        float4 b = W[i * 4 + 1], uv = Meia[i + MAX_W], c = Meia[i]; float2 q = p - W[i * 4].xy; if (b.w < .01 || any(abs(q) > c.xy + 64 * luz.z)) continue;
+        float som = 0; float4 o = 0;
+        [loop] for (int f = 0; f < (int)carro.y; f++) { float4 g = Peca[f * 2 + 1]; if ((int)g.y != i) continue; float x = saturate(.5 - caixaD(q - Peca[f * 2].xy - float2(0, g.w), Peca[f * 2].zw, g.x) / (3.6 * g.z)); som = max(som, .80 * x * x * (3 - 2 * x)); }
+        [branch] if (all(abs(q) < c.xy)) {
+            float2 t = uv.xy + (q / c.xy * .5 + .5) * uv.zw; o = contB.SampleLevel(linha, t, 0); if (c.w < .999) o = lerp(contA.SampleLevel(linha, t, 0), o, c.w);
+            [loop] for (int n = 0; n < (int)carro.z; n++) {
+                float4 a = Pont[n * 2], d = Pont[n * 2 + 1]; if ((int)a.w != i) continue; float2 u = q - a.xy; if (dot(u, u) > a.z * a.z * 1.1) continue;
+                o = cobre(o, ponteiro(u, a, d, c.z)); if ((int)d.w & 8) o = cobre(o, tampa(u, a.z));
+            }
+            [branch] if (i == (int)Som[1].w) {        // barras: degraus acesos até o nível, os dois últimos em âmbar
+                float2 u = float2(q.x - Som[0].x, Som[0].y - q.y) / Som[0].zw; float k = floor(u.x), j = floor(u.y);
+                if (k >= 0 && k < Som[1].x && u.y > -1 && j < Som[1].y + 1) {
+                    uint n = (uint)k; float nivel = ceil(Som[2 + n / 4][n % 4] * Som[1].y) * c.z; float2 z = (frac(u) - float2(.39, .35)) * Som[0].zw; float d = max(abs(z.x) - Som[0].z * .39, abs(z.y) - Som[0].w * .35), alto = j >= Som[1].y - 2;
+                    float3 cor = alto ? float3(1, .69, .29) : float3(.365, .969, .58), hal = alto ? FORTE[2] : FORTE[3]; float fora = max(u.y - nivel, 0) * Som[0].w;
+                    if (nivel > 0) o = cobre(o, float4(hal, 1) * .30 * Som[1].z * exp(-fora / (2.2 * luz.z)) * saturate(u.y + 1));
+                    if (j >= 0 && j < Som[1].y) o = cobre(o, float4(j < nivel ? cor * (.42 + .58 * min(Som[1].z, 1)) : float3(.063, .11, .075), 1) * saturate(.5 - d));
+                }
+            }
+            [loop] for (int s = 0; s < 8; s += 4) {      // trabalhando, uma luz corre pelo aro do tanque; esperando a pessoa, o aro pulsa
+                [branch] if (i != (int)A[s + 2].y || A[s + 1].y + A[s + 1].z < .01) continue;
+                float2 u = (q / c.xy - A[s].xy) * A[s].zw; float R = A[s + 1].w, H = A[s + 2].x, ro = length(u), px = A[s].z / c.x, faixa = saturate(.5 - (abs(ro - R) - H) / px), g = frac(tela.z * .42), atras = frac(g - frac(atan2(u.x, -u.y) / 6.2831853 + 1));
+                float cauda = pow(saturate(1 - atras / .34), 2.2) * A[s + 1].y, pulso = A[s + 1].z * (.5 + .5 * sin(tela.z * 3.4)); float3 cor = CLARO[(int)A[s + 3].z], hal = FORTE[(int)A[s + 3].z];
+                float v = max(cauda, pulso * .9) * c.z; o = cobre(o, float4(hal, 1) * v * .34 * exp(-max(abs(ro - R) - H, 0) / 4) * o.a); o = cobre(o, float4(lerp(hal, cor, v), 1) * faixa * v);
+            }
+        }
+        o.a += som * (1 - o.a); r = r * (1 - o.a * b.w) + o * b.w;
+    }
+    return r;
+}
+
 float4 ps(float4 sp : SV_Position) : SV_Target {
-    float2 p = sp.xy; float e = luz.z, tema = tela.w;
+    float2 p = sp.xy; float e = luz.z, tema = tela.w; float4 novo = 0; [branch] if (carro.x > .001) { novo = painel(p); if (carro.x > .999) return novo; }
     Campo c = campo(p);
     float cob = saturate(.5 - c.s.d);
     int k = max(c.dono, 0); float4 w3 = W[k * 4 + 3], w1 = W[k * 4 + 1];
@@ -333,7 +394,7 @@ float4 ps(float4 sp : SV_Position) : SV_Target {
         if (b.w < .01 || max(abs(q.x), abs(q.y)) >= 1) continue;
         float2 t = uv.xy + (q * .5 + .5) * uv.zw, px = uv.zw / (2 * a.zw);
         float m = b.y > .5 ? 1 : b.z;
-        if (retro.w > .5) m = velho == (retro.z > .5); else if (velho) m = 1;    // na troca, cada ponto mostra o conteúdo do seu tema
+        if (carro.x > .001) m = retro.z > .5 ? 0 : 1; else if (retro.w > .5) m = velho == (retro.z > .5); else if (velho) m = 1;    // na troca, cada ponto mostra o conteúdo do seu tema
         float4 o = contB.SampleLevel(linha, t, 0);
         if (m < 1) {
             float sobe = 9 * e * px.y, m2 = m * m * (3 - 2 * m);
@@ -354,5 +415,5 @@ float4 ps(float4 sp : SV_Position) : SV_Target {
             r = r * (1 - v.a) + v;
         }
     }
-    return r;
+    return lerp(r, novo, carro.x);
 }

@@ -5,10 +5,14 @@ use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, DirectComposition::*,
 
 pub const MAX_W: usize = 6;
 pub const MAX_B: usize = 48;
+/// Peças que fazem sombra e ponteiros, no tema Painel.
+pub const MAX_F: usize = 20;
+pub const MAX_P: usize = 14;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct Cena { pub tela: [f32; 4], pub geral: [f32; 4], pub luz: [f32; 4], pub extra: [f32; 4], pub forma: [f32; 4], pub retro: [f32; 4], pub anel: [[f32; 4]; 8], pub w: [[f32; 4]; MAX_W * 4], pub b: [[f32; 4]; MAX_B] }
+pub struct Cena { pub tela: [f32; 4], pub geral: [f32; 4], pub luz: [f32; 4], pub extra: [f32; 4], pub forma: [f32; 4], pub retro: [f32; 4], pub anel: [[f32; 4]; 8], pub w: [[f32; 4]; MAX_W * 4], pub b: [[f32; 4]; MAX_B],
+    pub carro: [f32; 4], pub pw: [[f32; 4]; MAX_W * 2], pub f: [[f32; 4]; MAX_F * 2], pub p: [[f32; 4]; MAX_P * 2], pub v: [[f32; 4]; 8] }
 
 struct Alvo { srv: ID3D11ShaderResourceView, rtv: ID3D11RenderTargetView, w: u32, h: u32 }
 
@@ -100,12 +104,14 @@ impl Gpu {
     pub fn fundo(&mut self, t: &ID3D11Texture2D) -> Result<()> { self.fundo = Some(srv(&self.dev, t)?); self.borrar = true; Ok(()) }
     pub fn tem_fundo(&self) -> bool { self.fundo.is_some() }
 
-    /// Troca o conteúdo de uma faixa do atlas; o anterior vai para a textura A, para a transição.
-    pub fn conteudo(&self, y: u32, w: u32, h: u32, px: &[u8]) { unsafe {
+    /// Troca o conteúdo de uma faixa do atlas; com `guarda`, o anterior vai para a textura A, para a transição.
+    pub fn conteudo(&self, y: u32, w: u32, h: u32, px: &[u8], guarda: bool) { unsafe {
         let b = D3D11_BOX { left: 0, top: y, front: 0, right: w, bottom: y + h, back: 1 };
-        self.ctx.CopySubresourceRegion(&self.cont[0], 0, 0, y, 0, &self.cont[1], 0, Some(&b));
+        if guarda { self.ctx.CopySubresourceRegion(&self.cont[0], 0, 0, y, 0, &self.cont[1], 0, Some(&b)); }
         self.ctx.UpdateSubresource(&self.cont[1], 0, Some(&b), px.as_ptr() as _, w * 4, 0);
     } }
+    /// Guarda na textura A tudo o que está na tela, para a troca entre o Painel e os outros temas.
+    pub fn congela(&self) { unsafe { self.ctx.CopyResource(&self.cont[0], &self.cont[1]); } }
     pub fn hora(&self, d: &[f32]) { unsafe {
         let v: Vec<i16> = d.iter().map(|x| ((x / 64.0).clamp(-1.0, 1.0) * 32767.0) as i16).collect();
         self.ctx.CopyResource(&self.sdf[0], &self.sdf[1]);

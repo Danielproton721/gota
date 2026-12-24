@@ -1,3 +1,9 @@
+[1.11.0]
+- Tema novo, o Painel: conta-giros, tanque e rádio, na estética do automobilismo dos anos 2000
+- Relógio e calendário numa tela de calculadora antiga
+- O som de carro tem volume, repetir, aleatório e barras que batem com a música
+- Você escolhe a cor da luz, da tela e dos ponteiros
+
 [1.10.2]
 - O número do meio agora é o limite mais apertado, e o aviso diz a hora em que ele acaba e a hora em que renova
 - Corrigido: com várias sessões do Claude, o widget pulava de uma para outra e podia mostrar um limite velho

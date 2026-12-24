@@ -150,9 +150,9 @@ struct Aviso { pele: Pele, hwnd: HWND, fase: Fase, linhas: Vec<(String, bool)>, 
 static mut V: *mut Aviso = std::ptr::null_mut();
 
 /// Quebra o texto em linhas que cabem em `larg`.
-fn quebra(t: &str, tam: f32, larg: f32) -> Vec<String> {
+fn quebra(t: &str, tam: f32, larg: f32, placa: bool) -> Vec<String> {
     let mut v: Vec<String> = vec![]; let mut l = String::new();
-    for p in t.split_whitespace() { let c = if l.is_empty() { p.to_string() } else { format!("{l} {p}") }; if !l.is_empty() && mascara(&c, tam, Normal, 0.0, false).1 > larg { v.push(std::mem::replace(&mut l, p.to_string())); } else { l = c; } }
+    for p in t.split_whitespace() { let c = if l.is_empty() { p.to_string() } else { format!("{l} {p}") }; if !l.is_empty() && mascara(&c, tam, Normal, 0.0, false, placa).1 > larg { v.push(std::mem::replace(&mut l, p.to_string())); } else { l = c; } }
     if !l.is_empty() { v.push(l); } v
 }
 const MAX_LINHAS: usize = 9;
@@ -165,15 +165,15 @@ impl Aviso {
         a.entra.alvo = 1.0; a.troca(fase); a
     }
     fn troca(&mut self, f: Fase) {
-        self.linhas = match &f { Fase::Nova(Nova { notas, .. }) | Fase::Baixando(Nova { notas, .. }) | Fase::Log(_, notas) => {
-            let mut v: Vec<(String, bool)> = notas.iter().flat_map(|t| quebra(t, 15.0, L - 90.0).into_iter().enumerate().map(|(i, l)| (l, i == 0))).collect();
+        let carro = self.pele.carro(); self.linhas = match &f { Fase::Nova(Nova { notas, .. }) | Fase::Baixando(Nova { notas, .. }) | Fase::Log(_, notas) => {
+            let mut v: Vec<(String, bool)> = notas.iter().flat_map(|t| quebra(t, if carro { 15.75 } else { 15.0 }, L - 90.0, carro).into_iter().enumerate().map(|(i, l)| (l, i == 0))).collect();
             if v.len() > MAX_LINHAS { v.truncate(MAX_LINHAS - 1); v.push(("e outras melhorias".into(), true)); } v
         } _ => vec![] };
         let alt = if self.linhas.is_empty() { 332.0 } else { (if matches!(f, Fase::Log(..)) { 346.0 } else { 390.0 }) + self.linhas.len() as f32 * 22.0 } + if matches!(f, Fase::Nova(_) | Fase::Baixando(_)) && self.linhas.is_empty() { 50.0 } else { 0.0 };
         // no Vista e no 98 os botões ficam lado a lado no rodapé, e a janela é mais baixa
         let alt = if self.pele.preta() { alt } else { if self.linhas.is_empty() { 306.0 } else { 324.0 + self.linhas.len() as f32 * 22.0 } }; let novo = crate::app().map_or(self.pele, |a| Pele::de(&a.cfg));
         if novo != self.pele { self.pele = novo; self.alt = 0.0; return self.troca(f); }
-        if alt != self.alt { self.alt = alt; self.fundo = if self.pele.preta() { placa(self.e, alt) } else { self.moldura(alt) }; }
+        if alt != self.alt { self.alt = alt; self.fundo = if self.pele.carro() { self.pele.peca(L, alt, self.e) } else if self.pele.preta() { placa(self.e, alt) } else { self.moldura(alt) }; }
         self.vida = 0.0; self.fase = f;
     }
     /// A janela do tema com o desenho da gota num quadro, no alto.
@@ -203,6 +203,10 @@ impl Aviso {
     }
     fn desenha(&self) -> Pincel {
         let mut p = self.fundo.clone(); let pl = self.pele; let (forte, suave) = (pl.texto(), pl.suave()); pl.fechar(&mut p, L, 36.0, self.sobre == Some(Alvo::Fechar), self.apertado == Some(Alvo::Fechar));
+        if pl.carro() {      // um conta-giros no lugar da gota: ele mostra o andamento
+            let c = crate::app().map_or_else(|| { let mut c = crate::config::Config::padrao(); c.tema = crate::config::PAINEL; c }, |a| a.cfg.clone()); let v = match &self.fase { Fase::Baixando(_) => self.prog.x.clamp(0.0, 1.0), Fase::Procurando => 0.10 + 0.55 * ((self.vida * 2.6).sin() * 0.5 + 0.5), Fase::Erro(..) => 0.0, _ => 0.72 } * self.entra.x.clamp(0.0, 1.0);
+            crate::carro::giros(&mut p, L / 2.0, 98.0, 76.0, &c, if let Fase::Nova(n) | Fase::Baixando(n) = &self.fase { &n.versao } else { VERSAO }, "GOTA", Some(v));
+        }
         let (tit, sub) = match &self.fase {
             Fase::Procurando => ("Procurando".into(), "Vendo se saiu versão nova".into()), Fase::EmDia => ("Tudo em dia".into(), format!("O Gota {VERSAO} é a versão mais nova")),
             Fase::Nova(n) => (format!("Gota {}", n.versao), format!("Versão nova. Você está na {VERSAO}")), Fase::Baixando(n) => (format!("Gota {}", n.versao), "O app reabre sozinho quando terminar".into()),
@@ -212,7 +216,7 @@ impl Aviso {
         let (b1, b2) = self.botoes(); let q = |a: Alvo| (self.sobre == Some(a)) as u8 as f32; let k = |a: Alvo| if self.apertado == Some(a) { self.aperto.x } else { 0.0 };
         match &self.fase {
             Fase::Baixando(_) => { let v = self.prog.x.clamp(0.0, 1.0); let t = if v < 0.995 { format!("Baixando {:.0}%", v * 100.0) } else { "Instalando".into() };
-                if pl.preta() { p.texto(&t, L / 2.0, b1[1] + 24.0, 15.0, Semi, Meio, BRANCO, 0.0); pl.progresso(&mut p, 32.0, b1[1] + 46.0, L - 64.0, 0.0, v); } else { pl.escreve(&mut p, &t, 24.0, b1[1] + 20.0, 13.5, Normal, Esq, forte, 0.0); pl.progresso(&mut p, 150.0, b1[1] + 8.0, L - 174.0, 0.0, v); } }
+                if pl.preta() { p.texto(&t, L / 2.0, b1[1] + 24.0, 15.0, Semi, Meio, forte, 0.0); pl.progresso(&mut p, 32.0, b1[1] + 46.0, L - 64.0, 0.0, v); } else { pl.escreve(&mut p, &t, 24.0, b1[1] + 20.0, 13.5, Normal, Esq, forte, 0.0); pl.progresso(&mut p, 150.0, b1[1] + 8.0, L - 174.0, 0.0, v); } }
             Fase::Procurando => { let c = (self.vida * 2.2).sin() * 0.5 + 0.5; let w = 90.0 / (L - 64.0); let y = if pl.preta() { b1[1] + 22.0 } else { b1[1] + 8.0 }; pl.progresso(&mut p, 32.0, y, L - 64.0, (1.0 - w) * c, (1.0 - w) * c + w); }
             f => {
                 pl.botao(&mut p, b1, match f { Fase::Nova(_) => "Atualizar agora", Fase::Erro(..) => "Tentar de novo", _ => "Fechar" }, 17.0, q(Alvo::Botao), k(Alvo::Botao), true);

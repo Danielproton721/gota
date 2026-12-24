@@ -1,5 +1,6 @@
 //! A cara do próprio app (painel e avisos), que acompanha o tema: placa preta no Liquid Glass, janela Aero no Vista,
-//! janela cinza no Windows 98. As posições são as mesmas nas três; só o desenho dos controles muda.
+//! janela cinza no Windows 98 e peça de carro no Painel. As posições são as mesmas em todas; só o desenho dos controles muda.
+use crate::carro;
 use crate::config::*;
 use crate::pincel::{ret, rgb, Cor, Lado::{self, *}, Peso::{self, *}, Pincel};
 use crate::retro::{self, CINZA, FACE, PRETO};
@@ -23,17 +24,22 @@ fn icone(p: &mut Pincel, x: f32, y: f32, r: f32, c: Cor) { p.forma(x, y, r, r, c
 /// Quadriculado de um ponto: o fundo dos botões que ficam apertados no 98.
 fn xadrez(p: &mut Pincel, q: [i32; 4]) { let u = (p.e.round() as i32).max(1); for y in q[1]..q[3] { for x in q[0]..q[2] { p.poe(x, y, rgb(if (x / u + y / u) % 2 == 0 { 0xffffff } else { FACE }, 1.0), 1.0); } } }
 
+/// Entre duas cores, para textos que acendem.
+fn mix3(a: u32, b: u32, t: f32) -> Cor { let c = mix(c3(a), c3(b), t.clamp(0.0, 1.0)); [c[0], c[1], c[2], 1.0] }
+
 impl Pele {
     pub fn de(c: &Config) -> Self { Self { tema: c.tema, cor: if c.w98() { c.e(COR) } else { 0 } } }
     pub fn velha(&self) -> bool { self.tema == W98 }
-    pub fn preta(&self) -> bool { self.tema == LIQUID }
-    pub fn texto(&self) -> Cor { [BRANCO, rgb(0x14242b, 1.0), rgb(PRETO, 1.0)][self.tema as usize] }
-    pub fn suave(&self) -> Cor { [SUAVE, rgb(0x4d5f68, 1.0), rgb(0x404040, 1.0)][self.tema as usize] }
+    /// As duas escuras, com a chave à direita do texto.
+    pub fn preta(&self) -> bool { self.tema == LIQUID || self.carro() }
+    pub fn carro(&self) -> bool { self.tema == PAINEL }
+    pub fn texto(&self) -> Cor { [BRANCO, rgb(0x14242b, 1.0), rgb(PRETO, 1.0), rgb(0xeee7d8, 1.0)][self.tema as usize] }
+    pub fn suave(&self) -> Cor { [SUAVE, rgb(0x4d5f68, 1.0), rgb(0x404040, 1.0), rgb(0xa8a192, 1.0)][self.tema as usize] }
     /// Onde começa o texto de uma linha com chave: no Vista e no 98 a caixinha vem antes dele.
     pub fn margem(&self) -> f32 { if self.preta() { 24.0 } else { 46.0 } }
     /// Escreve com a letra do tema. No 98 tudo tem o mesmo tamanho, como era.
     pub fn escreve(&self, p: &mut Pincel, s: &str, x: f32, y: f32, tam: f32, peso: Peso, lado: Lado, cor: Cor, max: f32) -> f32 {
-        let (t, peso) = match self.tema { LIQUID => (tam, peso), VISTA => (tam * 0.93, peso), _ => (if tam < 18.0 { 12.0 } else { tam * 0.65 }, if peso == Semi { Normal } else { peso }) };
+        let (t, peso) = match self.tema { LIQUID => (tam, peso), VISTA => (tam * 0.93, peso), PAINEL => (tam * 1.05, peso), _ => (if tam < 18.0 { 12.0 } else { tam * 0.65 }, if peso == Semi { Normal } else { peso }) };
         p.texto(s, x, y - (tam - t) * 0.36, t, peso, lado, cor, max)
     }
 
@@ -53,8 +59,11 @@ impl Pele {
         p.forma_cor(100.0, 16.0, 92.0, 13.0, |x, y| (-9.0, [1.0, 1.0, 1.0, 0.55 * (1.0 - ((x / 92.0).powi(2) + (y / 13.0).powi(2))).max(0.0)]));      // o clarão atrás do título
         icone(&mut p, 20.0, 16.0, 8.0, rgb(0x14242b, 1.0)); p.texto(titulo, 34.0, 20.6, 13.0, Normal, Esq, rgb(0x0c181d, 1.0), 220.0); p
     }
+    /// A peça de plástico preto do Painel, vazia.
+    pub fn peca(&self, l: f32, a: f32, e: f32) -> Pincel { let mut p = Pincel::novo(l, a, e); p.memoria = true; p.placa = true; carro::corpo(&mut p, 0.0, 0.0, l, a, 14.0); p }
     /// O fundo do painel, com tudo o que não se mexe.
     pub fn painel(&self, l: f32, a: f32, e: f32) -> Pincel {
+        if self.carro() { let mut p = self.peca(l, a, e); p.texto("Personalizar", 24.0, 42.0, 23.0, Semi, Esq, self.texto(), 0.0); return p; }
         if self.preta() {
             let mut p = Pincel::novo(l, a, e); p.memoria = true; const RAIO: f32 = 32.0;
             p.forma_cor(l / 2.0, a / 2.0, l / 2.0, a / 2.0, |x, y| { let k = 0.085 - 0.022 * (y / a + 0.5); let mut c = [k, k, k + 0.004]; ui::moldura(x, y, l / 2.0, a / 2.0, RAIO, &mut c); (ret(x, y, l / 2.0, a / 2.0, RAIO), [c[0], c[1], c[2], 1.0]) });
@@ -66,13 +75,14 @@ impl Pele {
         p
     }
     /// Área da prévia: x, y, largura, altura e raio das quinas.
-    pub fn previa(&self) -> (f32, f32, f32, f32, f32) { [(20.0, 60.0, 380.0, 132.0, 20.0), (20.0, 46.0, 380.0, 146.0, 2.0), (20.0, 34.0, 380.0, 158.0, 0.0)][self.tema as usize] }
+    pub fn previa(&self) -> (f32, f32, f32, f32, f32) { [(20.0, 60.0, 380.0, 132.0, 20.0), (20.0, 46.0, 380.0, 146.0, 2.0), (20.0, 34.0, 380.0, 158.0, 0.0), (20.0, 58.0, 380.0, 134.0, 5.0)][self.tema as usize] }
 
     /// Área do botão de fechar numa janela de largura `l`; `m` é a distância dele até as bordas na placa preta.
-    pub fn area_fechar(&self, l: f32, m: f32) -> [f32; 4] { match self.tema { LIQUID => [l - m - 22.0, m - 22.0, 44.0, 44.0], VISTA => [l - 55.0, 0.0, 48.0, 22.0], _ => [l - 24.0, 3.0, 21.0, 19.0] } }
+    pub fn area_fechar(&self, l: f32, m: f32) -> [f32; 4] { match self.tema { LIQUID | PAINEL => [l - m - 22.0, m - 22.0, 44.0, 44.0], VISTA => [l - 55.0, 0.0, 48.0, 22.0], _ => [l - 24.0, 3.0, 21.0, 19.0] } }
     pub fn fechar(&self, p: &mut Pincel, l: f32, m: f32, sobre: bool, aperta: bool) {
         match self.tema {
             LIQUID => ui::fechar(p, l - m, m, sobre),
+            PAINEL => { let c = if sobre { rgb(0xffc87a, 1.0) } else { rgb(0xb9b2a2, 1.0) }; for s in [-1.0, 1.0] { p.risco(l - m - 5.5, m - 5.5 * s, l - m + 5.5, m + 5.5 * s, 1.1, c); } }
             VISTA => {
                 let q = sobre as u8 as f32 * if aperta { 0.4 } else { 1.0 }; let (w, h) = (46.0, 19.0); let (cx, cy) = (l - 31.0, 1.0 + h / 2.0);
                 p.forma_cor(cx, cy, w / 2.0, h / 2.0, |x, y| { let d = ret(x, y - 4.0, w / 2.0, h / 2.0 + 4.0, 4.0).max(-y - h / 2.0); let v = y / h + 0.5; let mut c = if v < 0.48 { mix(c3(0xe6b5a8), c3(0xcf6a55), v / 0.48) } else { mix(c3(0xae2a16), c3(0xd8684a), ((v - 0.48) / 0.52).powi(2)) };
@@ -82,10 +92,13 @@ impl Pele {
             _ => retro::fecha_app(p, l, aperta && sobre),
         }
     }
-    pub fn linha(&self, p: &mut Pincel, x: f32, y: f32, l: f32) { match self.tema { LIQUID => p.barra(x, y, l, 1.0, 0.5, rgb(0xffffff, 0.10)), VISTA => p.barra(x, y, l, 1.0, 0.0, rgb(0xd5dee1, 1.0)), _ => { for (d, c) in [(0.0, CINZA), (1.0, 0xffffff)] { let q = retro::r(p, x, y, l, 0.0); let u = (p.e.round() as i32).max(1); retro::cheio(p, [q[0], q[1] + d as i32 * u, q[2], q[1] + (d as i32 + 1) * u], c); } } } }
+    pub fn linha(&self, p: &mut Pincel, x: f32, y: f32, l: f32) { match self.tema { LIQUID => p.barra(x, y, l, 1.0, 0.5, rgb(0xffffff, 0.10)), PAINEL => p.barra(x, y, l, 1.0, 0.0, rgb(0xfff0d2, 0.14)), VISTA => p.barra(x, y, l, 1.0, 0.0, rgb(0xd5dee1, 1.0)), _ => { for (d, c) in [(0.0, CINZA), (1.0, 0xffffff)] { let q = retro::r(p, x, y, l, 0.0); let u = (p.e.round() as i32).max(1); retro::cheio(p, [q[0], q[1] + d as i32 * u, q[2], q[1] + (d as i32 + 1) * u], c); } } } }
 
     /// Escolha entre poucas opções; `pos` é a posição (animada) da escolhida.
     pub fn seletor(&self, p: &mut Pincel, x: f32, y: f32, w: f32, h: f32, nomes: &[&str], pos: f32) {
+        if self.carro() {
+            let l = w / nomes.len() as f32; for (i, n) in nomes.iter().enumerate() { let k = (1.0 - (pos - i as f32).abs()).clamp(0.0, 1.0); let q = [x + l * i as f32 + if i > 0 { 1.5 } else { 0.0 }, y + 1.0, l - if i > 0 { 1.5 } else { 0.0 } - if i + 1 < nomes.len() { 1.5 } else { 0.0 }, h - 2.0]; let (cx, cy) = carro::tecla(p, q, k > 0.5); carro::letreiro_ambar(p, n, cx, cy + 5.0, 14.2, k, q[2] - 6.0); } return;
+        }
         if self.preta() { return ui::seletor(p, x, y, w, h, nomes, pos); }
         let l = w / nomes.len() as f32; let (y, h) = (y + 3.0, h - 6.0);
         for (i, n) in nomes.iter().enumerate() {
@@ -95,12 +108,16 @@ impl Pele {
         }
     }
     /// Enfraquece uma área do painel, para o controle de algo que está desligado.
-    pub fn apaga(&self, p: &mut Pincel, x: f32, y: f32, l: f32, a: f32, k: f32) { let k = 0.55 * k.clamp(0.0, 1.0); if self.preta() { p.barra(x, y, l, a, a / 2.0, rgb(0x121213, k)); } else { p.barra(x, y + 3.0, l, a - 6.0, 3.0, rgb(0xffffff, k)); } }
+    pub fn apaga(&self, p: &mut Pincel, x: f32, y: f32, l: f32, a: f32, k: f32) { let k = 0.55 * k.clamp(0.0, 1.0); if self.carro() { p.barra(x - 2.0, y - 1.0, l + 4.0, a + 4.0, 5.0, rgb(0x141312, k * 1.2)); } else if self.preta() { p.barra(x, y, l, a, a / 2.0, rgb(0x121213, k)); } else { p.barra(x, y + 3.0, l, a - 6.0, 3.0, rgb(0xffffff, k)); } }
     /// Botão que fica apertado (98). Devolve quanto o conteúdo afunda.
     fn tecla(&self, p: &mut Pincel, q: [f32; 4], baixa: bool) -> f32 { retro::botao(p, q, baixa); if !baixa { return 0.0; } let r = retro::r(p, q[0], q[1], q[2], q[3]); let u = 2 * (p.e.round() as i32).max(1); xadrez(p, [r[0] + u, r[1] + u, r[2] - u, r[3] - u]); 1.0 }
     /// `faixas`: x e largura de cada aba.
     pub fn abas(&self, p: &mut Pincel, nomes: &[&str], faixas: &[(f32, f32)], pos: f32) {
         let n = nomes.len(); let perto = |i: usize| (1.0 - (pos - i as f32).abs()).clamp(0.0, 1.0); let meio = |i: usize| faixas[i].0 + faixas[i].1 / 2.0;
+        if self.carro() {
+            for (i, t) in nomes.iter().enumerate() { let k = perto(i); p.texto(t, meio(i), 271.0, 15.4, if k > 0.5 { Semi } else { Normal }, Meio, [0.66 + 0.34 * k, 0.63 + 0.33 * k, 0.57 + 0.29 * k, 1.0], 0.0); }
+            self.linha(p, faixas[0].0, 287.0, faixas[n - 1].0 + faixas[n - 1].1 - faixas[0].0); let q = pos.clamp(0.0, n as f32 - 1.0); let k = (q as usize).min(n - 2); let x = meio(k) + (meio(k + 1) - meio(k)) * (q - k as f32); carro::risca_acesa(p, x - 19.0, 285.5, 38.0, 3.0); return;
+        }
         if self.preta() {
             for (i, t) in nomes.iter().enumerate() { p.texto(t, meio(i), 271.0, 15.0, Semi, Meio, rgb(0xffffff, 0.56 + 0.44 * perto(i)), 0.0); }
             p.barra(faixas[0].0, 287.0, faixas[n - 1].0 + faixas[n - 1].1 - faixas[0].0, 1.0, 0.5, rgb(0xffffff, 0.12)); let q = pos.clamp(0.0, n as f32 - 1.0); let k = (q as usize).min(n - 2); p.barra(meio(k) + (meio(k + 1) - meio(k)) * (q - k as f32) - 16.0, 286.0, 32.0, 3.0, 1.5, BRANCO); return;
@@ -115,7 +132,7 @@ impl Pele {
     }
     /// Chave liga e desliga; no Vista e no 98, a caixinha antes do texto.
     pub fn chave(&self, p: &mut Pincel, l: f32, y: f32, v: f32) {
-        let v = v.clamp(0.0, 1.0); if self.preta() { return ui::chave(p, l - 72.0, y, v); }
+        let v = v.clamp(0.0, 1.0); if self.carro() { return carro::basculante(p, l - 70.0, y, v); } if self.preta() { return ui::chave(p, l - 72.0, y, v); }
         if self.velha() { return retro::caixinha(p, 24.0, y - 6.5, v > 0.5); }
         p.forma_cor(31.0, y, 7.0, 7.0, |a, b| { let d = ret(a, b, 7.0, 7.0, 1.0); let c = if d > -1.0 { c3(0x6f7b80) } else if d > -2.0 { c3(0xf6f8f8) } else { mix(c3(0xd2dadc), c3(0xf8fafa), ((a + b) / 14.0 + 0.5).clamp(0.0, 1.0)) }; (d, [c[0], c[1], c[2], 1.0]) });
         let c = rgb(0x0d5566, v); p.risco(27.8, y + 0.2, 30.2, y + 3.0, 1.15, c); p.risco(30.2, y + 3.0, 34.6, y - 3.8, 1.15, c);
@@ -125,6 +142,7 @@ impl Pele {
         let x = x0 + l * v;
         match self.tema {
             LIQUID => { p.barra(x0, y - 3.0, l, 6.0, 3.0, rgb(0xffffff, 0.18)); p.barra(x0, y - 3.0, (l * v).max(6.0), 6.0, 3.0, BRANCO); p.circulo(x, y + 1.5, 12.0 + 1.5 * g, rgb(0, 0.35)); p.circulo(x, y, 10.5 + 1.5 * g, BRANCO); }
+            PAINEL => carro::regua(p, x0, l, y, v, g),
             VISTA => { p.barra(x0 - 1.0, y - 3.0, l + 2.0, 6.0, 2.0, rgb(0x9aa6ab, 1.0)); p.barra(x0, y - 2.0, l, 4.0, 1.0, rgb(0xe9edee, 1.0)); p.barra(x0, y - 2.0, (l * v).max(1.0), 4.0, 1.0, rgb(0x8fd0db, 1.0)); placa_aero(p, x - 6.0, y - 10.0, 12.0, 20.0, 3.0, 0.45 + 0.55 * g, 0.5 * g); }
             _ => retro::regua(p, x0, y, l, v),
         }
@@ -134,6 +152,7 @@ impl Pele {
         let [x, y, l, a] = q;
         match self.tema {
             LIQUID => { p.barra(x - 2.0, y - 2.0, l + 4.0, a + 4.0, raio + 2.0, rgb(0xffffff, 0.95 * v)); p.barra(x, y, l, a, raio, rgb(0x1f1f21, 1.0)); p.barra(x, y, l, a, raio, rgb(0xffffff, 0.04 + 0.05 * sobre + 0.05 * v)); 0.0 }
+            PAINEL => { carro::tecla(p, q, false); p.barra(x, y, l, a, 4.0, rgb(0xffffff, 0.035 * sobre)); carro::escolhido(p, x - 1.0, y - 1.0, l + 2.0, a + 2.0, 5.0, v); 0.0 }
             VISTA => {
                 let k = (0.45 * sobre).max(v); let borda = mix(c3(0xd2dade), c3(0x5aa9ba), k);
                 p.forma_cor(x + l / 2.0, y + a / 2.0, l / 2.0, a / 2.0, |u, w| { let d = ret(u, w, l / 2.0, a / 2.0, 3.0); let mut c = mix(mix(c3(0xffffff), c3(0xf3f6f7), w / a + 0.5), mix(c3(0xeef9fb), c3(0xbfe4ec), w / a + 0.5), k); if d > -1.0 { c = borda; } else if d > -2.0 { c = mix(c, [1.0; 3], 0.6); } (d, [c[0], c[1], c[2], 1.0]) }); 0.0
@@ -142,12 +161,13 @@ impl Pele {
         }
     }
     /// Cor do texto de um cartão.
-    pub fn no_cartao(&self, v: f32) -> Cor { if self.preta() { rgb(0xffffff, 0.70 + 0.30 * v) } else { self.texto() } }
+    pub fn no_cartao(&self, v: f32) -> Cor { if self.carro() { mix3(0xa8a192, 0xffe2b4, v) } else if self.preta() { rgb(0xffffff, 0.70 + 0.30 * v) } else { self.texto() } }
     /// Botão comum. `k` é o quanto está apertado; `forte`, o botão principal.
     pub fn botao(&self, p: &mut Pincel, q: [f32; 4], t: &str, tam: f32, sobre: f32, k: f32, forte: bool) {
         let [x, y, w, h] = q;
         match self.tema {
             LIQUID => { let z = k * 2.0; p.barra(x + z, y + z * 0.4, w - 2.0 * z, h - 0.8 * z, h / 2.0 - 0.4 * z, rgb(0xffffff, if forte { 0.92 + 0.08 * sobre } else { 0.12 + 0.07 * sobre })); p.texto(t, x + w / 2.0, y + h / 2.0 + tam * 0.37, tam, Semi, Meio, if forte { rgb(0x1d1d1f, 1.0) } else { BRANCO }, w - 16.0); }
+            PAINEL => { let (cx, cy) = carro::tecla(p, q, k > 0.4); if forte { carro::letreiro_ambar(p, t, cx, cy + tam * 0.37, tam * 1.04, 1.0, w - 16.0); } else { p.texto(t, cx, cy + tam * 0.37, tam * 1.04, Normal, Meio, mix3(0xd8d0c0, 0xfff4dc, sobre), w - 14.0); } }
             VISTA => { let (y, h) = (y + h / 2.0 - 13.0, 26.0); placa_aero(p, x, y, w, h, 3.0, sobre.max(0.45 * forte as u8 as f32), k); self.escreve(p, t, x + w / 2.0, y + h / 2.0 + 5.0, 13.5, Normal, Meio, self.texto(), w - 12.0); }
             _ => { let mut q = [x, y + h / 2.0 - 12.0, w, 24.0]; if forte { let r = retro::r(p, q[0], q[1], q[2], q[3]); retro::cheio(p, r, PRETO); q = [q[0] + 1.0, q[1] + 1.0, q[2] - 2.0, q[3] - 2.0]; } let c = retro::botao(p, q, k > 0.5); self.escreve(p, t, c.0, c.1 + 4.4, 13.5, Normal, Meio, self.texto(), w - 12.0); }
         }
@@ -156,6 +176,7 @@ impl Pele {
     pub fn progresso(&self, p: &mut Pincel, x: f32, y: f32, l: f32, a: f32, b: f32) {
         match self.tema {
             LIQUID => { p.barra(x, y, l, 6.0, 3.0, rgb(0xffffff, 0.20)); p.barra(x + l * a, y, (l * (b - a)).max(6.0), 6.0, 3.0, BRANCO); }
+            PAINEL => { let n = (l / 9.0) as usize; let dentro = |i: usize| { let f = (i as f32 + 0.5) / n as f32; f >= a && f <= b }; for i in 0..n { if !dentro(i) { p.barra(x + i as f32 * l / n as f32, y - 2.0, l / n as f32 - 2.5, 10.0, 0.6, rgb(0x2b261f, 1.0)); } } carro::blocos(p, x, y - 2.0, l, n, &dentro); }
             VISTA => {      // a barra verde lustrosa
                 let h = 15.0; let (cx, cy) = (x + l / 2.0, y + h / 2.0);
                 p.forma_cor(cx, cy, l / 2.0, h / 2.0, |u, w| { let d = ret(u, w, l / 2.0, h / 2.0, 3.0); let f = u / l + 0.5; let v = w / h + 0.5; let mut c = mix(c3(0xf4f6f6), c3(0xd9dedf), v);

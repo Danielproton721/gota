@@ -240,6 +240,7 @@ impl Leitor {
         let espera = match c.fonte { Fonte::Entrar | Fonte::Sem => if entrou { 0 } else { 360 * MIN }, Fonte::Falhou => 10 * MIN, _ if venceu => MIN, Fonte::Certo if !usando => 30 * MIN, _ => 2 * MIN };
         if idade >= espera { pergunta(); } c.fonte
     }
+    pub fn tokens(&self) -> u64 { self.hoje.values().sum() }
     /// O que mostrar, e os tokens de hoje. `curta` põe a janela de 5 horas no anel de fora.
     pub fn le(&mut self, curta: bool) -> (Ia, String) {
         let dia = meia_noite(); if dia != self.dia { self.hoje.clear(); self.dia = dia; } let vivas = self.vivas();

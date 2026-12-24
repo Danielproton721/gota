@@ -36,12 +36,15 @@ pub struct Painel { pub hwnd: HWND, cfg: Config, auto: bool, aba: u8, e: f32, fu
 
 static mut P: *mut Painel = std::ptr::null_mut();
 const BARRAS: [(usize, &str); 5] = [(CANTOS, "Cantos"), (DESFOQUE, "Desfoque"), (OPACO, "Opacidade"), (REFRACAO, "Refração"), (PRISMA, "Prisma")];
-/// Barras da aba de aparência e a altura da primeira: no Windows 98 só há cor, opacidade e sombra.
-fn barras(c: &Config) -> (&'static [(usize, &'static str)], f32) { if c.w98() { (&[(OPACO, "Opacidade")], 434.0) } else { (&BARRAS, 308.0) } }
+/// Barras da aba de aparência e a altura da primeira: no Windows 98 só há cor, opacidade e sombra; no Painel, a luz e o vidro.
+fn barras(c: &Config) -> (&'static [(usize, &'static str)], f32) { if c.carro() { (&[(BRILHO, "Brilho da luz"), (REFLEXO, "Reflexo")], 462.0) } else if c.w98() { (&[(OPACO, "Opacidade")], 434.0) } else { (&BARRAS, 308.0) } }
 /// Distância entre as barras.
 const PASSO: f32 = 36.0;
 const CARTAO: (f32, f32) = (120.0, 130.0);
 fn cor_em(i: usize) -> (f32, f32) { (20.0 + CARTAO.1 * (i % 3) as f32, 320.0 + 45.0 * (i / 3) as f32) }
+/// Onde ficam as luzes e as telas do Painel (centro).
+fn luz_em(i: usize) -> (f32, f32) { (216.0 + 42.0 * i as f32, 318.0) }
+fn tela_em(i: usize) -> (f32, f32) { (220.0 + 72.0 * i as f32, 368.0) }
 fn widget_y(i: usize) -> f32 { 370.0 + i as f32 * 37.0 }
 const SDF: (usize, usize) = (260, 112);
 const ABAS: [&str; 5] = ["Vidro", "Estilos", "Widgets", "Desempenho", "IA"];
@@ -76,13 +79,14 @@ impl Painel {
             0 => {
                 let (b, y) = barras(&self.cfg); for (i, b) in b.iter().enumerate() { v.push((Id::Barra(b.0), [TRILHO.0 - 14.0, y + PASSO * i as f32 - 17.0, TRILHO.1 + 28.0, 34.0])); }
                 if self.cfg.w98() { for i in 0..CORES.len() { let (x, y) = cor_em(i); v.push((Id::Cor(i as u8), [x, y, CARTAO.0, 36.0])); } vira(&mut v, Id::ViraE(SOMBRA), 474.0); }
+                else if self.cfg.carro() { for i in 0..5 { let (x, y) = luz_em(i); v.push((Id::E(LUZES, i as u8), [x - 20.0, y - 20.0, 40.0, 40.0])); } for i in 0..3 { let (x, y) = tela_em(i); v.push((Id::E(TELA, i as u8), [x - 34.0, y - 20.0, 68.0, 40.0])); } seg(&mut v, &|i| Id::E(AGULHA, i), 3, 418.0); vira(&mut v, Id::ViraE(PARTIDA), 548.0); vira(&mut v, Id::ViraE(TREME), 588.0); }
                 else { vira(&mut v, Id::ViraE(LUZ), 504.0); vira(&mut v, Id::ViraE(SOMBRA), 542.0); seg(&mut v, &|i| Id::G(BOLHAS, i), 3, 584.0); }
             }
             1 => {
                 for i in 0..3u8 { v.push((Id::E(ROSTO, i), [20.0 + 130.0 * i as f32, 318.0, 120.0, 74.0])); v.push((Id::E(PLAYER, i), [20.0 + 130.0 * i as f32, 538.0, 120.0, 74.0])); }
                 seg(&mut v, &|i| Id::G(DOZE, i), 2, 416.0); seg(&mut v, &|i| Id::G(TRACO, i), 3, 456.0); vira(&mut v, Id::ViraG(DATA), 494.0);
             }
-            4 => { if ia::tem_chave() || self.cfg.ger[IA + ia::DEEPSEEK] == 1 { v.push((Id::Chave, CHAVE)); } for (k, y) in IAS.iter().enumerate() { v.push((Id::ViraG(IA + k), [20.0, y - 21.0, L - 40.0, 48.0])); } seg(&mut v, &|i| Id::G(FOCO, i), 2, 494.0); seg(&mut v, &|i| Id::G(ANEL, i), 3, 536.0); }
+            4 => { if ia::tem_chave() || self.cfg.ger[IA + ia::DEEPSEEK] == 1 { v.push((Id::Chave, CHAVE)); } for (k, y) in IAS.iter().enumerate() { v.push((Id::ViraG(IA + k), [20.0, y - 21.0, L - 40.0, 48.0])); } if !self.cfg.carro() { seg(&mut v, &|i| Id::G(FOCO, i), 2, 494.0); } seg(&mut v, &|i| Id::G(ANEL, i), 3, if self.cfg.carro() { 494.0 } else { 536.0 }); }
             3 => { for (k, _, y) in MEDIDAS { vira(&mut v, Id::ViraG(k), y); } for (i, d) in self.lista().iter().enumerate() { let (x, y) = disco_em(i); v.push((Id::Disco(d.0), [x, y, 120.0, 36.0])); } }
             _ => { vira(&mut v, Id::ViraG(ESCONDIDO), 318.0); let [(x, l), (x2, l2)] = self.colunas();
                 for i in 0..N { for k in 0..2u8 { v.push((Id::Formato(i, k), [x + l / 2.0 * k as f32, widget_y(i) - 18.0, l / 2.0, 36.0])); } for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x2 + l2 / 3.0 * k as f32, widget_y(i) - 18.0, l2 / 3.0, 36.0])); } v.push((Id::Widget(i), [20.0, widget_y(i) - 18.0, L - 40.0, 36.0])); } vira(&mut v, Id::Auto, 566.0); }
@@ -135,6 +139,7 @@ impl Painel {
         p.forma_cor(cx, cy, w / 2.0, h / 2.0, |a, b| { let c = cenario(v, a, b, h, 0.0); (ret(a, b, w / 2.0, h / 2.0, raio), [c[0], c[1], c[2], 1.0]) });
         let r = self.cfg.f(CANTOS); let c = &self.cfg; let t = widgets::agora(); let hora = widgets::hora(&t, c);
         if c.w98() { crate::retro::miniatura(p, cx, cy, h, &t, c); }
+        else if c.carro() { crate::carro::miniatura(p, cx, cy, &t, c); }
         else if self.aba == 1 && c.e(ROSTO) == 0 {
             let traco = c.ger[TRACO] as usize; let k = format!("{hora}|{traco}|{}", crate::macio(c));
             if self.sdf.0 != k { self.sdf = (k, sdf_hora(&hora, SDF.0, SDF.1, 86.0, TRACOS[traco], crate::macio(c).min(4))); }
@@ -163,8 +168,8 @@ impl Painel {
         let nota = |p: &mut Pincel, t: &str, x: f32, y: f32| { pl.escreve(p, t, x, y, 12.5, Normal, Esq, suave, 330.0); }; let secao = |p: &mut Pincel, t: &str, y: f32| { pl.escreve(p, t, 24.0, y, 13.0, Semi, Esq, suave, 0.0); };
         pl.fechar(&mut p, L, 34.0, self.sobre == Some(Id::Fechar), self.apertado == Some(Id::Fechar));
         self.previa(&mut p);
-        let s = self.m(1, c.tema as f32); pl.seletor(&mut p, 20.0, 204.0, 380.0, 36.0, &NOMES_TEMA, s);
-        let ab = self.m(2, self.aba as f32); let mut abas = ABAS; if c.w98() { abas[0] = "Janela"; } pl.abas(&mut p, &abas, &FAIXAS, ab);
+        let s = self.m(1, c.tema as f32); pl.seletor(&mut p, 20.0, 204.0, 380.0, 36.0, &NOMES_CURTOS, s);
+        let ab = self.m(2, self.aba as f32); let mut abas = ABAS; if c.w98() { abas[0] = "Janela"; } else if c.carro() { abas[0] = "Painel"; } pl.abas(&mut p, &abas, &FAIXAS, ab);
         match self.aba {
             0 => {
                 let (lista, y0) = barras(&c); for (i, (k, n)) in lista.iter().enumerate() {
@@ -176,6 +181,11 @@ impl Painel {
                     secao(&mut p, "Cor do título", 309.0); for i in 0..CORES.len() { let (x, y) = cor_em(i); crate::retro::amostra(&mut p, x, y, CARTAO.0, 36.0, i, c.e(COR) as usize == i); }
                     com_chave(&mut p, "Sombra", 474.0); let v = self.m(31, c.f(SOMBRA)); pl.chave(&mut p, L, 474.0, v); pl.linha(&mut p, 24.0, 504.0, L - 48.0);
                     for (i, t) in ["No título de cada janela, o × esconde o widget e o ? abre", "este painel. No calendário, as setas trocam o mês e o ano;", "clique no dia grande para voltar a hoje."].into_iter().enumerate() { nota(&mut p, t, 24.0, 530.0 + 17.0 * i as f32); }
+                } else if c.carro() {
+                    rot(&mut p, "Luz do painel", 318.0); for i in 0..5 { let (x, y) = luz_em(i); crate::carro::bolinha(&mut p, x, y, i); let v = self.m(150 + i as u16, (c.e(LUZES) as usize == i) as u8 as f32); crate::carro::escolhido(&mut p, x - 15.0, y - 15.0, 30.0, 30.0, 15.0, v); }
+                    rot(&mut p, "Tela do relógio", 368.0); for i in 0..3 { let (x, y) = tela_em(i); crate::carro::telinha(&mut p, x, y, i, &c); let v = self.m(155 + i as u16, (c.e(TELA) as usize == i) as u8 as f32); crate::carro::escolhido(&mut p, x - 34.0, y - 21.0, 68.0, 42.0, 9.0, v); }
+                    rot(&mut p, "Ponteiro", 418.0); let v = self.m(158, c.e(AGULHA) as f32); pl.seletor(&mut p, 134.0, 402.0, 266.0, 32.0, &["Vermelho", "Branco", "Âmbar"], v); pl.linha(&mut p, 24.0, 524.0, L - 48.0);
+                    for (i, (k, n, y)) in [(PARTIDA, "Dar partida ao ligar o PC", 548.0), (TREME, "Ponteiro treme na faixa vermelha", 588.0)].into_iter().enumerate() { com_chave(&mut p, n, y); let v = self.m(159 + i as u16, c.e(k) as f32); pl.chave(&mut p, L, y, v); }
                 } else {
                     pl.linha(&mut p, 24.0, 478.0, L - 48.0);
                     for (i, (k, n, y)) in [(LUZ, "Luz nas bordas", 504.0), (SOMBRA, "Sombra", 542.0)].into_iter().enumerate() { com_chave(&mut p, n, y); let v = self.m(30 + i as u16, c.f(k)); pl.chave(&mut p, L, y, v); }
@@ -197,9 +207,9 @@ impl Painel {
                 }
                 if tem || c.ger[IA + ia::DEEPSEEK] == 1 { let k = self.m(123, (self.apertado == Some(Id::Chave) && self.sobre == Some(Id::Chave)) as u8 as f32); pl.botao(&mut p, CHAVE, if tem { "Tirar chave" } else { "Colar chave" }, 13.0, (self.sobre == Some(Id::Chave)) as u8 as f32, k, false); }
                 pl.linha(&mut p, 24.0, 460.0, L - 48.0);
-                rot(&mut p, "Anel de fora", 494.0); let v = self.m(44, c.ger[FOCO] as f32); pl.seletor(&mut p, 134.0, 478.0, 266.0, 32.0, &["Semana", "5 horas"], v);
-                rot(&mut p, "Efeito", 536.0); let v = self.m(43, c.ger[ANEL] as f32); pl.seletor(&mut p, 134.0, 520.0, 266.0, 32.0, &["Pulsa", "Só gira", "Parado"], v);
-                for (i, t) in ["O número no meio é quanto resta do limite mais apertado.", "Âmbar: nesse ritmo, o limite acaba antes de renovar."].into_iter().enumerate() { pl.escreve(&mut p, t, 24.0, 578.0 + 17.0 * i as f32, 12.5, Normal, Esq, suave, 372.0); }
+                if !c.carro() { rot(&mut p, "Anel de fora", 494.0); let v = self.m(44, c.ger[FOCO] as f32); pl.seletor(&mut p, 134.0, 478.0, 266.0, 32.0, &["Semana", "5 horas"], v); }
+                let y = if c.carro() { 494.0 } else { 536.0 }; rot(&mut p, if c.carro() { "Luz do aro" } else { "Efeito" }, y); let v = self.m(43, c.ger[ANEL] as f32); pl.seletor(&mut p, 134.0, y - 16.0, 266.0, 32.0, &["Pulsa", "Só gira", "Parado"], v);
+                for (i, t) in (if c.carro() { ["O tanque mostra quanto resta do limite mais apertado.", "Bomba âmbar: nesse ritmo, acaba antes de renovar."] } else { ["O número no meio é quanto resta do limite mais apertado.", "Âmbar: nesse ritmo, o limite acaba antes de renovar."] }).into_iter().enumerate() { pl.escreve(&mut p, t, 24.0, if c.carro() { 540.0 } else { 578.0 } + 17.0 * i as f32, 12.5, Normal, Esq, suave, 372.0); }
             }
             3 => {
                 for (i, (k, n, y)) in MEDIDAS.into_iter().enumerate() { com_chave(&mut p, n, if k == GRAUS { y - 7.0 } else { y }); let v = self.m(80 + i as u16, c.ger[k] as f32); pl.chave(&mut p, L, if k == GRAUS && !pl.preta() { y - 7.0 } else { y }, v); }
@@ -215,7 +225,7 @@ impl Painel {
                 nota(&mut p, &match n { 0 => "Nenhum widget visível".into(), 1 => format!("1 widget de {N}"), _ => format!("{n} widgets de {N}") }, pl.margem(), 334.0);
                 let v = self.m(50, 1.0 - c.ger[ESCONDIDO] as f32); pl.chave(&mut p, L, if pl.preta() { 320.0 } else { 311.0 }, v); pl.linha(&mut p, 24.0, 348.0, L - 48.0);
                 let col = self.colunas(); for (t, (x, l)) in ["Formato", "Tamanho"].into_iter().zip(col) { pl.escreve(&mut p, t, x + l / 2.0, 334.0, 13.0, Normal, Meio, suave, 0.0); }
-                for i in 0..N { let y = widget_y(i); let v = self.m(51 + i as u16, c.aparece(i) as u8 as f32); let cor = if pl.preta() { rgb(0xffffff, 0.60 + 0.40 * v.clamp(0.0, 1.0)) } else { forte }; pl.escreve(&mut p, NOMES[i], pl.margem(), y + 5.0, 15.0, Normal, Esq, cor, 0.0); pl.chave(&mut p, L, y, v);
+                for i in 0..N { let y = widget_y(i); let v = self.m(51 + i as u16, c.aparece(i) as u8 as f32); let cor = if pl.preta() { let f = forte; [f[0], f[1], f[2], 0.60 + 0.40 * v.clamp(0.0, 1.0)] } else { forte }; pl.escreve(&mut p, NOMES[i], pl.margem(), y + 5.0, 15.0, Normal, Esq, cor, 0.0); pl.chave(&mut p, L, y, v);
                     let (f, k) = (self.m(130 + i as u16, c.quadrado(i) as u8 as f32), self.m(62 + i as u16, c.tamanho[i] as f32)); pl.seletor(&mut p, col[0].0, y - 16.0, col[0].1, 32.0, &["2×1", "1×1"], f); pl.seletor(&mut p, col[1].0, y - 16.0, col[1].1, 32.0, &["P", "M", "G"], k);
                     if !pl.velha() { for (x, l) in col { pl.apaga(&mut p, x, y - 16.0, l, 32.0, 1.0 - v); } } }
                 pl.linha(&mut p, 24.0, 542.0, L - 48.0);
@@ -224,7 +234,7 @@ impl Painel {
         }
         let aperto = |j: &mut Self, i: u16, id: Id| j.m(120 + i, (j.apertado == Some(id) && j.sobre == Some(id)) as u8 as f32); let sobre = |j: &Self, id: Id| (j.sobre == Some(id)) as u8 as f32;
         let t = format!("Restaurar o {}", NOMES_TEMA[c.tema as usize]);
-        if pl.preta() { p.texto(&t, L / 2.0, 643.0, 13.5, Semi, Meio, if self.sobre == Some(Id::Padrao) { BRANCO } else { SUAVE }, 0.0); }
+        if pl.preta() { p.texto(&t, L / 2.0, 643.0, 13.5, Semi, Meio, if self.sobre == Some(Id::Padrao) { forte } else { suave }, 0.0); }
         else { let k = aperto(self, 2, Id::Padrao); pl.botao(&mut p, [L / 2.0 - 90.0, 622.0, 180.0, 32.0], &t, 13.5, sobre(self, Id::Padrao), k, false); }
         // rodapé: a versão instalada, o relato de bug e o botão que procura (ou baixa) a mais nova
         let nova = crate::app().and_then(|a| a.nova.as_ref().map(|n| n.versao.clone()));
@@ -238,9 +248,10 @@ impl Painel {
         let campo = if player { PLAYER } else { ROSTO }; let x = 20.0 + 130.0 * i as f32; let id = Id::E(campo, i); let pl = self.pele;
         let v = self.m(70 + i as u16 + 3 * player as u16, (self.cfg.e(campo) == i && !(player && self.cfg.quadrado(MUSICA))) as u8 as f32).clamp(0.0, 1.0); let q = (self.sobre == Some(id)) as u8 as f32;
         let desce = pl.cartao(p, [x, y, 120.0, 74.0], 15.0, v, q); let cx = x + 60.0;
-        let nomes = match (player, pl.velha()) { (true, _) => ["Completo", "Compacto", "Capa grande"], (_, true) => ["Digital", "Texto", "Ponteiros"], _ => ["Vidro", "Placa", "Ponteiros"] };
+        let nomes = match (player, pl.velha()) { _ if pl.carro() => if player { ["Som de carro", "Compacto", "Com capa"] } else { ["Quartzo", "Só a hora", "Ponteiros"] }, (true, _) => ["Completo", "Compacto", "Capa grande"], (_, true) => ["Digital", "Texto", "Ponteiros"], _ => ["Vidro", "Placa", "Ponteiros"] };
         let (t, f) = if pl.preta() { (rgb(0xffffff, 0.92), rgb(0xffffff, 0.24)) } else { (rgb(0x1b4552, 0.95), rgb(0x1b4552, 0.24)) };
         if pl.velha() { crate::retro::icone(p, cx + desce, y + 28.0 + desce, player, i); }
+        else if pl.carro() { let c = self.cfg.clone(); crate::carro::icone(p, cx, y + 29.0, player, i, &c); }
         else if player {
             match i {
                 0 => { p.barra(cx - 34.0, y + 11.0, 68.0, 34.0, 7.0, f); p.barra(cx - 29.0, y + 16.0, 13.0, 13.0, 3.0, t); p.barra(cx - 12.0, y + 18.0, 32.0, 3.0, 1.5, t); p.barra(cx - 12.0, y + 24.0, 20.0, 3.0, 1.5, t); p.barra(cx - 29.0, y + 33.0, 58.0, 2.0, 1.0, t); for d in [-9.0, 0.0, 9.0] { p.circulo(cx + d, y + 39.5, 2.0, t); } }
