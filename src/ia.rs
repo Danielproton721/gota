@@ -41,9 +41,9 @@ pub fn demo() -> Leitura {
     let l = |ponto, nome, valor: &str, lado: &str, alerta| Linha { ponto, nome, valor: valor.into(), lado: lado.into(), alerta };
     Leitura { hoje: "hoje 1,2 mi de tokens".into(), ias: vec![
         Ia { qual: 0, plano: "Opus 5.6".into(), estado: "Rodando um comando".into(), modo: Modo::Trabalha, anel: [Some(0.58), Some(0.34)], centro: "42%".into(), legenda: "resta",
-            linhas: vec![l(0, "Semana", "58%", "renova sáb 17:13", false), l(1, "5 horas", "34%", "renova em 2h13", false), l(2, "Resta", "42%", "cerca de 19% por dia", false), l(3, "Contexto", "38%", "152 de 400 mil", false)], ..Default::default() },
+            linhas: vec![l(0, "Semana", "58%", "renova sáb 17:13", false), l(1, "5 horas", "34%", "renova às 12:22", false), l(2, "Resta", "42%", "cerca de 19% por dia", false), l(3, "Contexto", "38%", "152 de 400 mil", false)], ..Default::default() },
         Ia { qual: CODEX, plano: "Plus".into(), estado: "usado há 6 min".into(), modo: Modo::Parado, anel: [Some(0.61), Some(0.46)], alerta: [false, true], centro: "39%".into(), legenda: "resta",
-            linhas: vec![l(0, "Semana", "61%", "renova sáb 17:13", false), l(1, "5 horas", "46%", "acaba em 1h53 nesse ritmo", true), l(2, "Resta", "39%", "cerca de 18% por dia", false)], ..Default::default() },
+            linhas: vec![l(0, "Semana", "61%", "renova sáb 17:13", false), l(1, "5 horas", "46%", "acaba 12:00 · renova 13:33", true), l(2, "Resta", "39%", "cerca de 18% por dia", false)], ..Default::default() },
         Ia { qual: DEEPSEEK, plano: "Saldo".into(), centro: "US$ 18,42".into(), ..Default::default() }] }
 }
 
@@ -63,9 +63,9 @@ fn local(ms: u64) -> Option<SYSTEMTIME> { unsafe {
 } }
 /// "53 min", "1h53", "14h" ou "3 dias".
 fn dura(ms: u64) -> String { let m = ms / MIN; if m < 1 { "menos de 1 min".into() } else if m < 60 { format!("{m} min") } else if m < 24 * 60 { if m % 60 == 0 || m >= 12 * 60 { format!("{}h", m / 60) } else { format!("{}h{:02}", m / 60, m % 60) } } else if m < 48 * 60 { "1 dia".into() } else { format!("{} dias", m / 1440) } }
-/// "em 2h13", "qui 17:13" ou "31 dez", conforme a distância.
+/// "às 6:40", "qui 17:13" ou "31 dez", conforme a distância: a mesma hora que o app da IA mostra, para dar para comparar.
 fn quando(volta: u64, agora: u64) -> String {
-    let f = volta.saturating_sub(agora); if f < 12 * HORA { return format!("em {}", dura(f)); } let Some(t) = local(volta) else { return String::new() }; let tres = |s: &str| s.chars().take(3).collect::<String>();
+    let f = volta.saturating_sub(agora); let Some(t) = local(volta) else { return String::new() }; if f < 12 * HORA { return format!("às {}:{:02}", t.wHour, t.wMinute); } let tres = |s: &str| s.chars().take(3).collect::<String>();
     if f < 13 * DIA / 2 { format!("{} {}:{:02}", tres(crate::widgets::DIAS[t.wDayOfWeek as usize % 7]), t.wHour, t.wMinute) } else { format!("{} {}", t.wDay, tres(crate::widgets::MESES[(t.wMonth as usize).clamp(1, 12) - 1])) }
 }
 pub fn ha(ms: u64) -> String { let m = ms / MIN; if m == 0 { "agora".into() } else if m < 60 { format!("há {m} min") } else if m < 1440 { format!("há {} h", m / 60) } else { format!("há {} d", m / 1440) } }
@@ -80,7 +80,7 @@ impl Janela {
     fn lado(&self, agora: u64) -> (String, bool) {
         let Some(v) = self.volta else { return (String::new(), false) }; let falta = v.saturating_sub(agora); if self.usado >= 100.0 { return (format!("acabou, volta {}", quando(v, agora)), true); }
         let foi = self.dura.saturating_sub(falta); if self.usado >= 10.0 && foi >= self.dura / 10 {      // no comecinho da janela o ritmo ainda não quer dizer nada
-            let fim = (100.0 - self.usado) / self.usado * foi as f64; if fim < falta as f64 * 0.95 { return (format!("acaba em {} nesse ritmo", dura(fim as u64)), true); } }
+            let fim = (100.0 - self.usado) / self.usado * foi as f64; if fim < falta as f64 * 0.95 && fim + (5 * MIN) as f64 <= falta as f64 { let cinco = 5 * MIN; let q = |v| quando(v, agora).replace("às ", ""); return (format!("acaba {} · renova {}", q((agora + fim as u64 + cinco / 2) / cinco * cinco), q(v)), true); } }
         (format!("renova {}", quando(v, agora)), false)
     }
     /// Quanto do que resta dá para gastar por dia até renovar.
@@ -91,10 +91,10 @@ impl Janela {
     }
 }
 pub fn por(v: f64) -> String { format!("{:.0}%", v.clamp(0.0, 100.0).floor()) }
-/// Preenche anéis, centro e linhas com as janelas, a principal primeiro.
+/// Preenche anéis, centro e linhas com as janelas, a do anel de fora primeiro. O número do meio é o que resta da mais apertada: é ela que para o trabalho.
 pub fn veste(i: &mut Ia, js: &[Janela], agora: u64) {
     for (k, j) in js.iter().take(2).enumerate() { let (lado, alerta) = j.lado(agora); i.anel[k] = Some((j.usado / 100.0).clamp(0.0, 1.0) as f32); i.alerta[k] = alerta; i.linhas.push(Linha { ponto: k as u8, nome: j.nome(), valor: por(j.usado), lado, alerta }); }
-    if let Some(j) = js.first() { let r = por(100.0 - j.usado.clamp(0.0, 100.0).floor()); i.linhas.push(Linha { ponto: 2, nome: "Resta", valor: r.clone(), lado: j.resta(agora), alerta: false }); i.centro = r; i.legenda = "resta"; }
+    if let Some(j) = js.iter().take(2).max_by_key(|j| (j.usado.clamp(0.0, 100.0) as u32, j.dura)) { let r = por(100.0 - j.usado.clamp(0.0, 100.0).floor()); i.linhas.push(Linha { ponto: 2, nome: "Resta", valor: r.clone(), lado: j.resta(agora), alerta: false }); i.centro = r; i.legenda = "resta"; }
 }
 /// A janela que manda no anel de fora: a mais longa, ou a mais curta se a pessoa preferir.
 pub fn ordena(js: &mut [Janela], curta: bool) { js.sort_by_key(|j| if curta { j.dura } else { u64::MAX - j.dura }); }
@@ -245,15 +245,15 @@ mod testes {
     fn j(usado: f64, falta: u64, dura: u64) -> Janela { Janela { usado, volta: Some(T + falta), dura } }
     #[test] fn ritmo() {
         // os números da imagem de referência: 46% em 96 minutos acabam em 1h53, antes de renovar
-        assert_eq!(j(46.0, 204 * MIN, 5 * HORA).lado(T), ("acaba em 1h52 nesse ritmo".into(), true)); assert_eq!(j(34.0, 133 * MIN, 5 * HORA).lado(T), ("renova em 2h13".into(), false));
+        let hora = |m: u64| quando(T + m * MIN, T); assert_eq!(j(46.0, 200 * MIN, 5 * HORA).lado(T), (format!("acaba {} · renova {}", hora(117), hora(200)).replace("às ", ""), true)); assert_eq!(j(34.0, 133 * MIN, 5 * HORA).lado(T), (format!("renova {}", hora(133)), false)); assert!(!j(99.0, 5 * MIN, 5 * HORA).lado(T).1);
         assert_eq!(j(58.0, 53 * HORA, 7 * DIA).resta(T), "cerca de 19% por dia"); assert_eq!(j(99.4, 4 * DIA, 7 * DIA).resta(T), "menos de 1% por dia"); assert_eq!(j(20.0, 14 * HORA, 7 * DIA).resta(T), "para as próximas 14h"); assert_eq!(j(20.0, 25 * HORA, 7 * DIA).resta(T), "para as próximas 25h"); assert_eq!(j(20.0, 40 * MIN, 5 * HORA).resta(T), "para os próximos 40 min");
         assert!(!j(60.0, 295 * MIN, 5 * HORA).lado(T).1);      // comecinho da janela
-        assert!(!j(95.0, 10 * MIN, 5 * HORA).lado(T).1); assert_eq!(j(100.0, 80 * MIN, 5 * HORA).lado(T), ("acabou, volta em 1h20".into(), true)); assert!(j(100.0, 80 * MIN, 5 * HORA).resta(T).is_empty());
-        assert_eq!(Janela { usado: 3.0, volta: None, dura: DIA }.lado(T), (String::new(), false)); assert_eq!(j(0.0, 0, 5 * HORA).lado(T).0, "renova em menos de 1 min");
+        assert!(!j(95.0, 10 * MIN, 5 * HORA).lado(T).1); assert_eq!(j(100.0, 80 * MIN, 5 * HORA).lado(T), (format!("acabou, volta {}", hora(80)), true)); assert!(j(100.0, 80 * MIN, 5 * HORA).resta(T).is_empty());
+        assert_eq!(Janela { usado: 3.0, volta: None, dura: DIA }.lado(T), (String::new(), false)); assert!(hora(80).starts_with("às ")); assert!(!hora(13 * 60).starts_with("às "));
     }
     #[test] fn anel_e_linhas() {
         let mut js = vec![j(34.9, 133 * MIN, 5 * HORA), j(58.0, 53 * HORA, 7 * DIA)]; let mut i = Ia::default(); ordena(&mut js, false); veste(&mut i, &js, T); assert_eq!((i.centro.as_str(), i.linhas[0].nome, i.linhas[1].valor.as_str(), i.linhas.len()), ("42%", "Semana", "34%", 3));
-        let mut i = Ia::default(); ordena(&mut js, true); veste(&mut i, &js, T); assert_eq!((i.centro.as_str(), i.linhas[0].nome), ("66%", "5 horas")); assert_eq!(j(1.0, 1, 30 * DIA).nome(), "Mês"); assert_eq!(por(250.0), "100%"); assert_eq!(por(-3.0), "0%");
+        let mut i = Ia::default(); ordena(&mut js, true); veste(&mut i, &js, T); assert_eq!((i.centro.as_str(), i.linhas[0].nome), ("42%", "5 horas")); let mut i = Ia::default(); js[0].usado = 62.0; js[1].usado = 8.0; ordena(&mut js, false); veste(&mut i, &js, T); assert_eq!((i.centro.as_str(), i.linhas[0].nome, i.linhas[2].valor.as_str(), i.linhas[2].lado.as_str()), ("38%", "Semana", "38%", "para as próximas 2h13")); assert_eq!(j(1.0, 1, 30 * DIA).nome(), "Mês"); assert_eq!(por(250.0), "100%"); assert_eq!(por(-3.0), "0%");
     }
     #[test] fn registros_do_codex() {
         let l = |id: &str, a: &str, b: &str| format!(r#"{{"timestamp":"2026-12-24T08:00:00.000Z","type":"event_msg","payload":{{"type":"token_count","info":null,"rate_limits":{{"limit_id":{id},"primary":{a},"secondary":{b},"plan_type":"plus"}}}}}}"#);

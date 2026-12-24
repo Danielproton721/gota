@@ -306,7 +306,7 @@ pub fn limites(p: &mut Pincel, l: &Leitura, c: &Config) {
             if r.ponto < 3 { p.circulo(116.0, y - 4.6, 3.6, if r.ponto == 2 { rgb(0xffffff, 0.30) } else if r.alerta { rgb(if r.ponto == 0 { 0xffb340 } else { 0xffd18a }, 1.0) } else { tom[r.ponto as usize] }); }
             let w = p.texto(r.nome, 126.0, y, 13.5, if fraco { Normal } else { Semi }, Esq, cor, 0.0); let v = p.texto(&r.valor, 126.0 + w + 6.0, y, 13.5, if fraco { Normal } else { Semi }, Esq, cor, 0.0);
             let sobra = 360.0 - 126.0 - w - v - 14.0; let (peso, cor) = if r.alerta { (Semi, ambar) } else { (Normal, SUAVE) }; let cabe = p.texto(&r.lado, -900.0, y, 12.0, peso, Esq, cor, 0.0) <= sobra;
-            p.texto(if cabe { &r.lado } else { r.lado.trim_end_matches(" nesse ritmo") }, 360.0, y, 12.0, peso, Dir, cor, sobra);
+            p.texto(if cabe { &r.lado } else { r.lado.split(" · ").next().unwrap_or("") }, 360.0, y, 12.0, peso, Dir, cor, sobra);
         }
     }
 }

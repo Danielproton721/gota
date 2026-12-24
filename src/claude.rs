@@ -90,9 +90,12 @@ fn roda(exe: &Path, args: &[&str]) -> Option<String> {
 /// "Current session: 30% used": o número antes do % na linha que começa com `linha`.
 fn acha(t: &str, linha: &str) -> Option<f64> { let i = t.find(linha)?; let r = &t[i + linha.len()..]; let k = r.find('%').filter(|k| *k < 120)?; let n = &r[..k]; let a = n.rfind(|c: char| !c.is_ascii_digit() && c != '.').map_or(0, |a| a + n[a..].chars().next().map_or(1, char::len_utf8)); n[a..].parse().ok() }
 fn nova_o_bastante(t: &str) -> bool { t.split(['.', ' ']).take(3).map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>() >= vec![2, 1, 292] }
+/// O último programa que serviu e a data dele: a versão só precisa ser perguntada quando ele muda.
+static SERVE: Mutex<Option<(PathBuf, SystemTime)>> = Mutex::new(None);
 /// Pergunta o limite ao Claude Code; ele mesmo consulta a conta e grava o resultado.
 fn consulta() -> (Fonte, Option<(f64, Option<f64>)>) {
-    let Some(exe) = programa() else { return (Fonte::Sem, None) }; if !roda(&exe, &["--version"]).is_some_and(|v| nova_o_bastante(&v)) { return (Fonte::Sem, None); }
+    let Some(exe) = programa() else { return (Fonte::Sem, None) }; let cara = std::fs::metadata(&exe).and_then(|m| m.modified()).ok().map(|t| (exe.clone(), t));
+    if cara.is_none() || *SERVE.lock().unwrap() != cara { if !roda(&exe, &["--version"]).is_some_and(|v| nova_o_bastante(&v)) { return (Fonte::Sem, None); } *SERVE.lock().unwrap() = cara; }
     let r = roda(&exe, &["-p", "/usage", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""]).unwrap_or_default();
     if let Some(h) = acha(&r, "Current session") { return (Fonte::Certo, Some((h, acha(&r, "Current week (all models)")))); }
     let s = roda(&exe, &["auth", "status"]).unwrap_or_default(); let j = s.as_bytes();
@@ -215,25 +218,26 @@ impl Leitor {
         let j = std::fs::read(&arq).unwrap_or_default();
         if let Some(c) = pega(&j, "cachedUsageUtilization") {
             let l = |n: &str| pega(c, "utilization").and_then(|u| pega(u, n)).map_or((None, String::new()), |l| (pega(l, "utilization").filter(|v| *v != b"null").map(num), pega(l, "resets_at").and_then(|v| texto(v).get(..19)).unwrap_or("").to_string()));
-            let ((horas, volta), (semana, volta_semana)) = (l("five_hour"), l("seven_day")); self.limite = Limite { horas, semana, volta, volta_semana, lido: conta(c, "fetchedAtMs") };
+            let ((horas, volta), (semana, volta_semana)) = (l("five_hour"), l("seven_day")); let lido = conta(c, "fetchedAtMs"); if lido >= self.limite.lido { self.limite = Limite { horas, semana, volta, volta_semana, lido }; }      // outra sessão pode regravar o arquivo com um número mais velho
         }
         let j = std::fs::read(self.base.join("settings.json")).unwrap_or_default(); self.escolhas.clear();
         if let Some(m) = pega(&j, "modelSettings") { campos(m, |k, v| { let n = conta(v, "autoCompactWindow"); if n > 0 { self.escolhas.push((texto(k).into(), n)); } }); }
         let geral = conta(&j, "autoCompactWindow"); if geral > 0 { self.escolhas.push((String::new(), geral)); }
     }
+    /// As sessões em uso. O app do Claude deixa abertas as que a pessoa só olhou: elas só contam se não houver outra.
     fn vivas(&self) -> Vec<Viva> {
-        std::fs::read_dir(self.base.join("sessions")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).filter_map(|p| {
+        let mut v: Vec<Viva> = std::fs::read_dir(self.base.join("sessions")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).filter_map(|p| {
             let j = std::fs::read(p).ok()?; let t = |n: &str| pega(&j, n).map_or("", texto); if t("cwd").ends_with(CANTO) || !vivo(conta(&j, "pid") as u32, conta(&j, "startedAt")) { return None; }
             Some(Viva { id: t("sessionId").into(), status: t("status").into(), desde: conta(&j, "statusUpdatedAt"), pedido: conta(&j, "promptedAt") })
-        }).collect()
+        }).collect(); let usada = |v: &Viva| v.pedido > 0 || v.status == "busy" || v.status == "waiting"; if v.iter().any(usada) { v.retain(usada); } v
     }
-    /// Hora de perguntar o limite de novo? A cada 5 minutos se o Claude está em uso, a cada 30 parado, e assim que a janela renova ou a pessoa entra na conta.
+    /// Hora de perguntar o limite de novo? A cada 2 minutos se o Claude está em uso, a cada 30 parado, e assim que a janela renova ou a pessoa entra na conta.
     fn cuida(&mut self, vivas: &[Viva]) -> Fonte {
         let c = CONSULTA.lock().unwrap().clone(); if c.rodando { return c.fonte; } let t = agora(); const MIN: u64 = 60_000;
         if c.quando != self.vista { self.vista = c.quando; self.visto = None; self.ajustes(); if let Some((h, s)) = c.achado { if c.quando.saturating_sub(self.limite.lido) > 2 * MIN { self.limite = Limite { horas: Some(h), semana: s, lido: c.quando, ..Default::default() }; } } }
         let login = std::fs::metadata(self.base.join(".credentials.json")).and_then(|m| m.modified()).ok(); let entrou = login != self.login; self.login = login;      // só a data: o arquivo nunca é aberto
         let usando = vivas.iter().any(|v| v.status == "busy" || v.desde > c.quando); let idade = t.saturating_sub(c.quando.max(self.limite.lido)); let venceu = !self.limite.volta.is_empty() && self.limite.volta <= carimbo(unsafe { &GetSystemTime() });
-        let espera = match c.fonte { Fonte::Entrar | Fonte::Sem => if entrou { 0 } else { 360 * MIN }, Fonte::Falhou => 10 * MIN, _ if venceu => MIN, Fonte::Certo if !usando => 30 * MIN, _ => 5 * MIN };
+        let espera = match c.fonte { Fonte::Entrar | Fonte::Sem => if entrou { 0 } else { 360 * MIN }, Fonte::Falhou => 10 * MIN, _ if venceu => MIN, Fonte::Certo if !usando => 30 * MIN, _ => 2 * MIN };
         if idade >= espera { pergunta(); } c.fonte
     }
     /// O que mostrar, e os tokens de hoje. `curta` põe a janela de 5 horas no anel de fora.
@@ -243,10 +247,10 @@ impl Leitor {
         let abertos: Vec<PathBuf> = vivas.iter().filter_map(|v| self.onde.get(&v.id).cloned()).collect(); for p in &abertos { self.regs.entry(p.clone()).or_default(); }
         for (p, r) in &mut self.regs { let aberto = abertos.contains(p); if todos || aberto { r.le(p, aberto, &self.dia, &mut self.hoje); } }
 
-        // a sessão mostrada: a que precisa da pessoa, depois a que trabalha, depois a última usada
+        // a sessão mostrada: a que precisa da pessoa, depois a que trabalha, depois a do último pedido. Pela hora do pedido, e não do estado, ela não fica pulando entre duas que trabalham juntas
         let nada = Registro::default(); let reg = |v: &Viva| self.onde.get(&v.id).and_then(|p| self.regs.get(p)).unwrap_or(&nada);
         let modo = |v: &Viva| if v.status == "waiting" || v.status == "busy" && reg(v).abertas.values().any(|f| *f == Faz::Pergunta) { Modo::Espera } else if v.status == "busy" { Modo::Trabalha } else { Modo::Parado };
-        let s = vivas.iter().max_by_key(|v| (modo(v) as u8, v.pedido.max(v.desde))); let total: u64 = self.hoje.values().sum();
+        let s = vivas.iter().max_by_key(|v| (modo(v) as u8, if v.pedido > 0 { v.pedido } else { v.desde })); let juntas = vivas.iter().filter(|v| modo(v) == Modo::Trabalha).count(); let total: u64 = self.hoje.values().sum();
         let hoje = match total { 0 => String::new(), t if t < 1000 => format!("hoje {t} tokens"), t => format!("hoje {} de tokens", mil(t)).replace("mil de", "mil") };
         // o limite manda no anel; quem não tem como ver o limite fica com o contexto nele
         let l = &self.limite; let t = agora(); let vale = |v: Option<f64>, volta: &str, dura: u64| v.filter(|_| t.saturating_sub(l.lido) < 3_600_000).map(|v| Janela { usado: v.clamp(0.0, 100.0), volta: epoca(volta), dura }).filter(|j| j.volta.is_none_or(|v| v > t));
@@ -261,6 +265,7 @@ impl Leitor {
         let Some(s) = s else { if js.is_empty() && !i.entrar && !espera { i.centro = "–".into(); i.legenda = "contexto"; } i.estado = "fechado".into(); i.linhas.push(nada_a_ler); return (i, hoje) };
         let (r, modo) = (reg(s), modo(s)); let faz_agora = [Faz::Comando, Faz::Edita, Faz::Agentes, Faz::Pesquisa, Faz::Le, Faz::Outra].into_iter().find(|f| r.abertas.values().any(|x| x == f)); let parado = t.saturating_sub(s.desde); i.modo = modo;
         i.estado = match modo { Modo::Espera => "Esperando você".into(), Modo::Parado | Modo::Fora => if r.limite { "Limite atingido".into() } else if s.pedido > 0 { format!("Respondeu {}", ha(parado)) } else { "Esperando um pedido".into() },
+            Modo::Trabalha if juntas > 1 => format!("{juntas} trabalhando"),
             Modo::Trabalha => match faz_agora { Some(Faz::Comando) => "Rodando um comando", Some(Faz::Edita) => "Editando arquivos", Some(Faz::Agentes) => "Usando agentes", Some(Faz::Pesquisa) => "Pesquisando na web", Some(Faz::Le) => "Lendo arquivos", Some(_) => "Usando ferramentas", None => "Respondendo" }.into() };
         if !r.modelo.is_empty() { i.plano = modelo(&r.modelo); }
         let escolha = self.escolhas.iter().find(|e| e.0 == r.modelo || e.0.is_empty()).map(|e| e.1); let mut j = janela(&r.modelo, &r.versao, escolha); if r.contexto > j { j = 1_000_000.max(r.contexto); }      // passou do ponto: a janela é a inteira

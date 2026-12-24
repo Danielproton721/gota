@@ -20,15 +20,17 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
 **Limites de IA.** Tudo é lido numa tarefa separada, uma vez por segundo e só quando o widget está à vista.
 
 *O ritmo.* Cada limite tem uma duração e uma hora para renovar, então dá para saber quando ele começou. Se pelo menos um décimo do tempo e um décimo do limite já passaram,
-o Gota divide um pelo outro: se no ritmo médio o limite acaba antes de renovar, o anel fica âmbar. *Resta* é o que falta do anel de fora, dividido pelos dias até renovar.
+o Gota divide um pelo outro: se no ritmo médio o limite acaba antes de renovar, o anel fica âmbar. *Resta*, o mesmo número do meio do anel, é o que falta do limite mais apertado, dividido pelos dias até renovar.
 O anel de fora é a semana e o de dentro, as 5 horas; a aba *IA* inverte os dois.
 
 *Claude.* São três coisas da pasta do Claude Code (`%USERPROFILE%\.claude` ou `CLAUDE_CONFIG_DIR`):
 o estado de cada sessão aberta, em `sessions`; os números de uso no fim de cada conversa, em `projects`; e o último limite do plano que o próprio
 Claude Code guardou, em `.claude.json`. O limite some depois de uma hora ou quando a janela dele vence, para não mostrar número velho.
-Para o limite não envelhecer, o Gota roda `claude -p /usage` sem janela, em prioridade baixa: a cada 5 minutos com o Claude em uso, a cada 30 parado, e logo depois que a janela de 5 horas renova.
+Para o limite não envelhecer, o Gota roda `claude -p /usage` sem janela, em prioridade baixa: a cada 2 minutos com o Claude em uso, a cada 30 parado, e logo depois que a janela de 5 horas renova.
 Quem fala com a conta é o Claude Code; o comando não chama o modelo, não abre sessão e não carrega plugins nem servidores MCP. Se ele responder que falta entrar, o anel vira um botão que abre `claude auth login`.
 Sem o Claude Code do terminal, ou numa conta sem limite de plano, o anel mostra o contexto.
+Com várias sessões, aparece a que espera a pessoa; depois, a que trabalha; entre duas iguais, a do último pedido. As que só estão abertas, sem nenhum pedido, ficam fora da conta.
+Cada sessão regrava o `.claude.json`, então um limite mais velho que o já mostrado é ignorado.
 A porcentagem do contexto é a do ponto em que o Claude Code resume a conversa (400 mil tokens nos modelos atuais, ou o que estiver em `modelSettings`).
 Os tokens de hoje somam entrada, escrita de cache e saída de todas as conversas; a releitura do cache fica de fora.
 

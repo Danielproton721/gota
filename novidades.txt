@@ -1,3 +1,8 @@
+[1.10.2]
+- O número do meio agora é o limite mais apertado, e o aviso diz a hora em que ele acaba e a hora em que renova
+- Corrigido: com várias sessões do Claude, o widget pulava de uma para outra e podia mostrar um limite velho
+- Corrigido: o limite do Claude agora se atualiza a cada 2 minutos enquanto ele trabalha
+
 [1.10.1]
 - Corrigido: o ícone da DeepSeek foi redesenhado e agora parece mesmo uma baleia, nos três temas
 

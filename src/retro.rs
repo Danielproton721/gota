@@ -283,7 +283,7 @@ pub fn limites(p: &mut Pincel, s: &Leitura, c: &Config) {
         if k == DEEPSEEK { campo(p, 186.0, y - 1.0, 184.0, 21.0, BRANCO); letra(p, &saldo(i), 192.0, y + 13.8, 12.0, Normal, Esq, if i.alerta[0] { AMBAR } else { PRETO }, 172.0); letra(p, "Saldo:", 180.0, y + 13.8, 12.0, Normal, Dir, PRETO, 0.0); continue; }
         let x = 32.0 + w + if i.plano.is_empty() { 0.0 } else { 6.0 + letra(p, &format!("({})", i.plano), 38.0 + w, y + 11.0, 12.0, Normal, Esq, PRETO, 100.0) }; letra(p, &i.estado, 370.0, y + 11.0, 12.0, Normal, Dir, PRETO, 362.0 - x);
         let Some(q) = aneis[k] else { continue }; visor(p, i, q, 46.0); let m = i.linhas.len() as f32; let passo = if m > 3.0 { 23.3 } else { 26.0 }; let topo = q[1] - 46.0 + (92.0 - passo * (m - 1.0) - 22.0) / 2.0;
-        for (z, l) in i.linhas.iter().enumerate() { let y = topo + passo * z as f32; letra(p, l.nome, 112.0, y + 14.8, 12.0, Normal, Esq, PRETO, 60.0); campo(p, 170.0, y, 200.0, 22.0, BRANCO); let w = letra(p, &l.valor, 176.0, y + 15.2, 12.0, if l.ponto < 2 { Forte } else { Normal }, Esq, PRETO, 0.0); letra(p, &l.lado, 364.0, y + 15.2, 12.0, Normal, Dir, if l.alerta { AMBAR } else { PRETO }, 182.0 - w); }
+        for (z, l) in i.linhas.iter().enumerate() { let y = topo + passo * z as f32; letra(p, l.nome, 112.0, y + 14.8, 12.0, Normal, Esq, PRETO, 60.0); campo(p, 170.0, y, 200.0, 22.0, BRANCO); let w = letra(p, &l.valor, 176.0, y + 15.2, 12.0, if l.ponto < 2 { Forte } else { Normal }, Esq, PRETO, 0.0); let cabe = letra(p, &l.lado, -900.0, y, 12.0, Normal, Esq, PRETO, 0.0) <= 182.0 - w; letra(p, if cabe { &l.lado } else { l.lado.split(" · ").next().unwrap_or("") }, 364.0, y + 15.2, 12.0, Normal, Dir, if l.alerta { AMBAR } else { PRETO }, 182.0 - w); }
     }
 }
 

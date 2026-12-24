@@ -199,7 +199,7 @@ impl Painel {
                 pl.linha(&mut p, 24.0, 460.0, L - 48.0);
                 rot(&mut p, "Anel de fora", 494.0); let v = self.m(44, c.ger[FOCO] as f32); pl.seletor(&mut p, 134.0, 478.0, 266.0, 32.0, &["Semana", "5 horas"], v);
                 rot(&mut p, "Efeito", 536.0); let v = self.m(43, c.ger[ANEL] as f32); pl.seletor(&mut p, 134.0, 520.0, 266.0, 32.0, &["Pulsa", "Só gira", "Parado"], v);
-                for (i, t) in ["O número no meio é quanto resta do anel de fora.", "Âmbar: nesse ritmo, o limite acaba antes de renovar."].into_iter().enumerate() { pl.escreve(&mut p, t, 24.0, 578.0 + 17.0 * i as f32, 12.5, Normal, Esq, suave, 372.0); }
+                for (i, t) in ["O número no meio é quanto resta do limite mais apertado.", "Âmbar: nesse ritmo, o limite acaba antes de renovar."].into_iter().enumerate() { pl.escreve(&mut p, t, 24.0, 578.0 + 17.0 * i as f32, 12.5, Normal, Esq, suave, 372.0); }
             }
             3 => {
                 for (i, (k, n, y)) in MEDIDAS.into_iter().enumerate() { com_chave(&mut p, n, if k == GRAUS { y - 7.0 } else { y }); let v = self.m(80 + i as u16, c.ger[k] as f32); pl.chave(&mut p, L, if k == GRAUS && !pl.preta() { y - 7.0 } else { y }, v); }

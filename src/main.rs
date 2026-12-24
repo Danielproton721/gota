@@ -734,7 +734,7 @@ fn main() -> Result<()> { unsafe {
                 SendMessageW(a.w[i].hwnd, WM_LBUTTONUP, None, None);
             }
             else { let mut c = a.cfg.clone(); c.aplica(&s.replace(';', "\n")); a.muda(c, false); }
-            println!("[{s}] painel={:?} ias={:?} centros={:?} {}", painel::lugar(), a.ias.ias.iter().map(|i| (i.qual, i.estado.as_str(), i.centro.as_str())).collect::<Vec<_>>(), a.w.iter().map(|w| (w.ligado, (w.x.x + a.org.0 as f32) as i32, (w.y.x + a.org.1 as f32) as i32)).collect::<Vec<_>>(), a.cfg.texto().replace('\n', " "));
+            println!("[{s}] painel={:?} ias={:?} hoje={:?} centros={:?} {}", painel::lugar(), a.ias.ias.iter().map(|i| (i.qual, i.estado.as_str(), i.centro.as_str(), i.linhas.iter().map(|l| format!("{} {} {}", l.nome, l.valor, l.lado)).collect::<Vec<_>>())).collect::<Vec<_>>(), a.ias.hoje, a.w.iter().map(|w| (w.ligado, (w.x.x + a.org.0 as f32) as i32, (w.y.x + a.org.1 as f32) as i32)).collect::<Vec<_>>(), a.cfg.texto().replace('\n', " "));
         }
         let anda = quadro(a);
         let resta = 1000u32.saturating_sub(prox.elapsed().as_millis() as u32).max(1);
