@@ -226,12 +226,31 @@ pub fn icone_ia(p: &mut Pincel, k: usize, x: f32, y: f32, l: f32) {
     match k {
         0 => for i in 0..11 { let g = i as f32 / 11.0 * std::f32::consts::TAU + 0.12; let r = [8.2, 7.4, 8.4, 7.7][i % 4] * u; p.risco(cx + g.sin() * 1.6 * u, cy - g.cos() * 1.6 * u, cx + g.sin() * r, cy - g.cos() * r, 0.92 * u, rgb(0xfff6ee, 1.0)); },
         1 => { let t = rgb(0x17171a, 1.0); p.risco(cx - 6.6 * u, cy - 4.6 * u, cx - 1.8 * u, cy, 1.15 * u, t); p.risco(cx - 1.8 * u, cy, cx - 6.6 * u, cy + 4.6 * u, 1.15 * u, t); p.risco(cx + 1.0 * u, cy + 4.9 * u, cx + 6.8 * u, cy + 4.9 * u, 1.15 * u, t); }
-        _ => {      // uma baleia: corpo, cauda e olho
-            p.forma(cx, cy, 11.0 * u, 11.0 * u, BRANCO, |a, b| { let (a, b) = (a / u, b / u); let elipse = |x: f32, y: f32, rx: f32, ry: f32| ((((a - x) / rx).hypot((b - y) / ry)) - 1.0) * rx.min(ry); let seg = |x0: f32, y0: f32, x1: f32, y1: f32, r: f32| { let (dx, dy) = (x1 - x0, y1 - y0); let t = (((a - x0) * dx + (b - y0) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0); (a - x0 - dx * t).hypot(b - y0 - dy * t) - r };
-                let corpo = elipse(-1.6, 2.0, 7.2, 5.4).max(-elipse(-3.4, -5.6, 7.4, 5.0)); corpo.min(seg(3.2, 2.6, 6.6, -2.2, 1.7)).min(seg(6.6, -2.4, 4.4, -5.6, 1.15)).min(seg(6.6, -2.4, 9.4, -4.6, 1.15)) * u });
-            p.circulo(cx - 4.6 * u, cy + 2.4 * u, 0.95 * u, b0);
+        _ if p.dura => {      // no 98, ponto por ponto: numa grade de quinze, curva vira borrão
+            const PONTOS: [&str; 9] = ["......##.##", ".......###.", "..###...#..", ".#####..##.", "########.#.", "#o########.", "##########.", ".++++++++..", "..++++++..."];
+            let q = crate::retro::r(p, x, y, l, l); let u = crate::retro::u(p); let (x0, y0) = (q[0] + (q[2] - q[0] - 11 * u) / 2, q[1] + (q[3] - q[1] - 9 * u) / 2);
+            for (j, f) in PONTOS.iter().enumerate() { for (i, b) in f.bytes().enumerate() { let cor = match b { b'#' => 0xffffff, b'+' => 0xc4d0ff, _ => continue }; let (a, b) = (x0 + i as i32 * u, y0 + j as i32 * u); crate::retro::cheio(p, [a, b, a + u, b + u], cor); } }
+        }
+        _ => {      // uma baleia: corpo, barriga mais clara e olho
+            let k = l * 0.0094; let traco = |v: &[(f32, f32)]| curva(v).into_iter().map(|(a, b)| ((a - 53.5) * k, (b - 48.5) * k)).collect::<Vec<_>>(); let (corpo, barriga) = (traco(&BALEIA), traco(&BARRIGA));
+            p.forma(cx, cy, h, h, BRANCO, |a, b| dentro(&corpo, a, b)); p.forma(cx, cy, h, h, rgb(0xc4d0ff, 1.0), |a, b| dentro(&corpo, a, b).max(dentro(&barriga, a, b))); p.circulo(cx - 23.0 * k, cy + 5.0 * k, 3.9 * k, rgb(0x3f5be8, 1.0));
         }
     }
+}
+/// Contornos em curvas de Bézier, num quadro de 100 por 100: o ponto inicial e, depois, três pontos por curva.
+const BALEIA: [(f32, f32); 40] = [(14.0, 55.0), (14.0, 39.0), (27.0, 30.0), (42.0, 30.0), (56.0, 30.0), (62.0, 39.0), (66.0, 47.0), (68.0, 51.0), (72.0, 51.0), (73.0, 46.0), (74.0, 42.0), (73.0, 39.0), (71.0, 36.0), (65.0, 35.0), (60.0, 31.0), (59.0, 23.0), (66.0, 21.0), (73.0, 23.0), (77.0, 29.0),
+    (79.0, 23.0), (85.0, 19.0), (92.0, 19.0), (93.0, 27.0), (89.0, 34.0), (83.0, 37.0), (85.0, 42.0), (86.0, 47.0), (85.0, 54.0), (83.0, 69.0), (68.0, 78.0), (49.0, 78.0), (36.0, 78.0), (27.0, 76.5), (22.0, 73.0), (16.0, 69.0), (14.0, 63.0), (14.0, 55.0), (14.0, 55.0), (14.0, 55.0), (14.0, 55.0)];
+const BARRIGA: [(f32, f32); 10] = [(10.0, 64.0), (26.0, 70.0), (44.0, 68.0), (56.0, 60.0), (66.0, 54.0), (76.0, 56.0), (90.0, 60.0), (90.0, 90.0), (10.0, 90.0), (10.0, 64.0)];
+fn curva(p: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let mut v = vec![p[0]]; for c in p[1..].chunks_exact(3) { let a = *v.last().unwrap(); for n in 1..=8 { let t = n as f32 / 8.0; let u = 1.0 - t; let f = |a: f32, b: f32, c: f32, d: f32| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d; v.push((f(a.0, c[0].0, c[1].0, c[2].0), f(a.1, c[0].1, c[1].1, c[2].1))); } } v
+}
+/// Distância até o contorno, negativa do lado de dentro.
+fn dentro(v: &[(f32, f32)], x: f32, y: f32) -> f32 {
+    let (mut d, mut s) = (f32::MAX, 1.0);
+    for w in v.windows(2) {
+        let ((ax, ay), (bx, by)) = (w[0], w[1]); let (ex, ey, px, py) = (bx - ax, by - ay, x - ax, y - ay); let t = ((px * ex + py * ey) / (ex * ex + ey * ey).max(1e-9)).clamp(0.0, 1.0); d = d.min((px - ex * t).hypot(py - ey * t));
+        if (ay > y) != (by > y) && x < ax + (y - ay) / (by - ay) * ex { s = -s; }
+    } d * s
 }
 /// Etiqueta ao lado do nome. Devolve onde ela termina.
 fn etiqueta(p: &mut Pincel, t: &str, x: f32, y: f32) -> f32 {

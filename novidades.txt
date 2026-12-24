@@ -1,3 +1,6 @@
+[1.10.1]
+- Corrigido: o ícone da DeepSeek foi redesenhado e agora parece mesmo uma baleia, nos três temas
+
 [1.10.0]
 - O widget do Claude virou Limites de IA: agora mostra também o Codex e o saldo da DeepSeek
 - Quanto resta, quanto dá para gastar por dia, e âmbar quando vai acabar antes da hora

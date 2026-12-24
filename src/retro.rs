@@ -63,7 +63,7 @@ pub fn acao(i: usize, c: &Config, x: f32, y: f32) -> Option<Acao> {
 
 // ---------- peças ----------
 type R = [i32; 4];      // esquerda, cima, direita e baixo, em pixels da tela
-fn u(p: &Pincel) -> i32 { (p.e.round() as i32).max(1) }
+pub fn u(p: &Pincel) -> i32 { (p.e.round() as i32).max(1) }
 pub fn r(p: &Pincel, x: f32, y: f32, l: f32, a: f32) -> R { let f = |v: f32| (v * p.e).round() as i32; [f(x), f(y), f(x + l), f(y + a)] }
 pub fn cheio(p: &mut Pincel, r: R, c: u32) { let c = rgb(c, 1.0); for y in r[1]..r[3] { for x in r[0]..r[2] { p.poe(x, y, c, 1.0); } } }
 /// Desenha o relevo e devolve o que sobrou por dentro.
