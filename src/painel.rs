@@ -1,12 +1,13 @@
 //! Painel de personalização. Cada mudança vale na hora, nos widgets e na prévia, e é gravada ao soltar.
 use crate::config::*;
 use crate::fisica::Mola;
+use crate::ia;
 use crate::retro::CORES;
 use crate::pele::Pele;
 use crate::pincel::{ret, rgb, sdf_hora, Cor, Lado::*, Peso::*, Pincel};
 use crate::tela::{self, Tela};
 use crate::ui::*;
-use crate::widgets::{self, CLAUDE, MUSICA, N, NOMES, RAIO_DISCO, TRACOS};
+use crate::widgets::{self, MUSICA, N, NOMES, RAIO_DISCO, TRACOS};
 use std::time::Instant;
 use windows::core::{w, Result, PCWSTR};
 use windows::Win32::Foundation::*;
@@ -23,13 +24,15 @@ const TRILHO: (f32, f32) = (134.0, 206.0);
 
 /// Tudo em que dá para clicar. `E` é ajuste do tema (CANTOS...), `G` é geral; o segundo número é o valor.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Id { Fechar, Tema(u8), Cor(u8), Aba(u8), Barra(usize), E(usize, u8), G(usize, u8), ViraE(usize), ViraG(usize), Widget(usize), Tamanho(usize, u8), Formato(usize, u8), Disco(u8), Auto, Padrao, Busca, Relato }
+enum Id { Fechar, Tema(u8), Cor(u8), Aba(u8), Barra(usize), E(usize, u8), G(usize, u8), ViraE(usize), ViraG(usize), Widget(usize), Tamanho(usize, u8), Formato(usize, u8), Disco(u8), Chave, Auto, Padrao, Busca, Relato }
 
 pub struct Painel { pub hwnd: HWND, cfg: Config, auto: bool, aba: u8, e: f32, fundo: Pincel, molas: Vec<(u16, Mola)>, sobre: Option<Id>, apertado: Option<Id>, ult: Instant, sdf: (String, Vec<f32>), pronta: Option<(Config, u8, String, Vec<u8>)>, andando: bool,
     /// A cara do painel, o último quadro mostrado e o que está saindo na troca de tema.
     pele: Pele, ultimo: Vec<u8>, saindo: (Vec<u8>, bool), vira: Mola,
     /// Discos do PC e se há de onde ler a temperatura do processador (None até a primeira leitura).
-    discos: Vec<(u8, String)>, calor: Option<bool> }
+    discos: Vec<(u8, String)>, calor: Option<bool>,
+    /// O que foi copiado não parecia uma chave da DeepSeek.
+    recusa: bool }
 
 static mut P: *mut Painel = std::ptr::null_mut();
 const BARRAS: [(usize, &str); 5] = [(CANTOS, "Cantos"), (DESFOQUE, "Desfoque"), (OPACO, "Opacidade"), (REFRACAO, "Refração"), (PRISMA, "Prisma")];
@@ -41,8 +44,12 @@ const CARTAO: (f32, f32) = (120.0, 130.0);
 fn cor_em(i: usize) -> (f32, f32) { (20.0 + CARTAO.1 * (i % 3) as f32, 320.0 + 45.0 * (i / 3) as f32) }
 fn widget_y(i: usize) -> f32 { 370.0 + i as f32 * 37.0 }
 const SDF: (usize, usize) = (260, 112);
-const ABAS: [&str; 4] = ["Vidro", "Estilos", "Widgets", "Desempenho"];
-const LA: f32 = 380.0 / ABAS.len() as f32;
+const ABAS: [&str; 5] = ["Vidro", "Estilos", "Widgets", "Desempenho", "IA"];
+/// x e largura de cada aba, conforme o nome.
+const FAIXAS: [(f32, f32); 5] = [(20.0, 68.0), (88.0, 75.0), (163.0, 79.0), (242.0, 102.0), (344.0, 56.0)];
+/// Chaves da aba IA: altura de cada uma, na ordem de ia::NOMES_IA. O botão da chave da DeepSeek fica na linha dela.
+const IAS: [f32; ia::NIA] = [324.0, 374.0, 424.0];
+const CHAVE: [f32; 4] = [212.0, 408.0, 102.0, 32.0];
 /// Chaves da aba Desempenho: opção, nome e altura.
 const MEDIDAS: [(usize, &str, f32); 4] = [(PROC, "Processador", 320.0), (VIDEO, "Placa de vídeo", 357.0), (MEMO, "Memória RAM", 394.0), (GRAUS, "Temperaturas", 435.0)];
 fn disco_em(i: usize) -> (f32, f32) { (20.0 + 130.0 * (i % 3) as f32, 494.0 + 43.0 * (i / 3) as f32) }
@@ -50,7 +57,7 @@ fn disco_em(i: usize) -> (f32, f32) { (20.0 + 130.0 * (i % 3) as f32, 494.0 + 43
 impl Painel {
     fn novo(cfg: Config, auto: bool, e: f32) -> Self {
         let pele = Pele::de(&cfg);
-        Self { hwnd: HWND::default(), cfg, auto, aba: 0, e, fundo: pele.painel(L, A, e), pele, ultimo: vec![], saindo: (vec![], false), vira: Mola::nova(1.0, 0.34, 1.0), molas: vec![], sobre: None, apertado: None, ult: Instant::now(), sdf: Default::default(), pronta: None, andando: false, discos: crate::sensores::presentes(), calor: crate::sensores::estado().map(|s| s.cpu_c.is_some()) }
+        Self { hwnd: HWND::default(), cfg, auto, aba: 0, e, fundo: pele.painel(L, A, e), pele, ultimo: vec![], saindo: (vec![], false), vira: Mola::nova(1.0, 0.34, 1.0), molas: vec![], sobre: None, apertado: None, ult: Instant::now(), sdf: Default::default(), pronta: None, andando: false, discos: crate::sensores::presentes(), calor: crate::sensores::estado().map(|s| s.cpu_c.is_some()), recusa: false }
     }
     /// Valor animado: na primeira vez já nasce no lugar, depois persegue o alvo.
     fn m(&mut self, k: u16, alvo: f32) -> f32 {
@@ -62,7 +69,7 @@ impl Painel {
     fn areas(&self) -> Vec<(Id, [f32; 4])> {
         let mut v = vec![(Id::Fechar, self.pele.area_fechar(L, 34.0)), ];
         for i in 0..NT as u8 { let l = 380.0 / NT as f32; v.push((Id::Tema(i), [20.0 + l * i as f32, 204.0, l, 36.0])); }
-        for i in 0..ABAS.len() as u8 { v.push((Id::Aba(i), [20.0 + LA * i as f32, 248.0, LA, 40.0])); }
+        for (i, f) in FAIXAS.iter().enumerate() { v.push((Id::Aba(i as u8), [f.0, 248.0, f.1, 40.0])); }
         let seg = |v: &mut Vec<_>, f: &dyn Fn(u8) -> Id, n: u8, y: f32| { let l = 266.0 / n as f32; for i in 0..n { v.push((f(i), [134.0 + l * i as f32, y - 20.0, l, 40.0])); } };
         let vira = |v: &mut Vec<_>, id: Id, y: f32| v.push((id, [20.0, y - 19.0, L - 40.0, 38.0]));
         match self.aba {
@@ -75,9 +82,10 @@ impl Painel {
                 for i in 0..3u8 { v.push((Id::E(ROSTO, i), [20.0 + 130.0 * i as f32, 318.0, 120.0, 74.0])); v.push((Id::E(PLAYER, i), [20.0 + 130.0 * i as f32, 538.0, 120.0, 74.0])); }
                 seg(&mut v, &|i| Id::G(DOZE, i), 2, 416.0); seg(&mut v, &|i| Id::G(TRACO, i), 3, 456.0); vira(&mut v, Id::ViraG(DATA), 494.0);
             }
+            4 => { if ia::tem_chave() || self.cfg.ger[IA + ia::DEEPSEEK] == 1 { v.push((Id::Chave, CHAVE)); } for (k, y) in IAS.iter().enumerate() { v.push((Id::ViraG(IA + k), [20.0, y - 21.0, L - 40.0, 48.0])); } seg(&mut v, &|i| Id::G(FOCO, i), 2, 494.0); seg(&mut v, &|i| Id::G(ANEL, i), 3, 536.0); }
             3 => { for (k, _, y) in MEDIDAS { vira(&mut v, Id::ViraG(k), y); } for (i, d) in self.lista().iter().enumerate() { let (x, y) = disco_em(i); v.push((Id::Disco(d.0), [x, y, 120.0, 36.0])); } }
             _ => { vira(&mut v, Id::ViraG(ESCONDIDO), 318.0); let [(x, l), (x2, l2)] = self.colunas();
-                for i in 0..N { for k in 0..2u8 { v.push((Id::Formato(i, k), [x + l / 2.0 * k as f32, widget_y(i) - 18.0, l / 2.0, 36.0])); } for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x2 + l2 / 3.0 * k as f32, widget_y(i) - 18.0, l2 / 3.0, 36.0])); } v.push((Id::Widget(i), [20.0, widget_y(i) - 18.0, L - 40.0, 36.0])); } vira(&mut v, Id::Auto, 566.0); if self.cfg.ligado[CLAUDE] { seg(&mut v, &|i| Id::G(ANEL, i), 3, 602.0); } }
+                for i in 0..N { for k in 0..2u8 { v.push((Id::Formato(i, k), [x + l / 2.0 * k as f32, widget_y(i) - 18.0, l / 2.0, 36.0])); } for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x2 + l2 / 3.0 * k as f32, widget_y(i) - 18.0, l2 / 3.0, 36.0])); } v.push((Id::Widget(i), [20.0, widget_y(i) - 18.0, L - 40.0, 36.0])); } vira(&mut v, Id::Auto, 566.0); }
         }
         v.push((Id::Padrao, [L / 2.0 - 90.0, 622.0, 180.0, 32.0])); v.push((Id::Busca, BUSCA)); v.push((Id::Relato, RELATO)); v
     }
@@ -98,6 +106,7 @@ impl Painel {
             Id::Widget(i) => if self.cfg.ger[ESCONDIDO] == 1 { self.cfg.ger[ESCONDIDO] = 0; self.cfg.ligado = std::array::from_fn(|k| k == i); } else { self.cfg.ligado[i] = !self.cfg.ligado[i]; },
             Id::Tamanho(i, k) => self.cfg.tamanho[i] = k, Id::Formato(i, k) => self.cfg.formata(i, k == 1),
             Id::Disco(l) => self.cfg.troca_disco(l - b'A'),
+            Id::Chave => if ia::tem_chave() { ia::tira_chave(); self.recusa = false; } else { self.recusa = !ia::cola_chave(); },
             Id::Auto => self.auto = !self.auto, Id::Padrao => self.cfg.restaura(), Id::Fechar | Id::Busca | Id::Relato => {}
         }
         antes != (self.cfg.clone(), self.auto, self.aba)
@@ -155,7 +164,7 @@ impl Painel {
         pl.fechar(&mut p, L, 34.0, self.sobre == Some(Id::Fechar), self.apertado == Some(Id::Fechar));
         self.previa(&mut p);
         let s = self.m(1, c.tema as f32); pl.seletor(&mut p, 20.0, 204.0, 380.0, 36.0, &NOMES_TEMA, s);
-        let ab = self.m(2, self.aba as f32); let mut abas = ABAS; if c.w98() { abas[0] = "Janela"; } pl.abas(&mut p, &abas, 20.0, LA, ab);
+        let ab = self.m(2, self.aba as f32); let mut abas = ABAS; if c.w98() { abas[0] = "Janela"; } pl.abas(&mut p, &abas, &FAIXAS, ab);
         match self.aba {
             0 => {
                 let (lista, y0) = barras(&c); for (i, (k, n)) in lista.iter().enumerate() {
@@ -180,6 +189,18 @@ impl Painel {
                 rot(&mut p, "Traço", 456.0); let v = self.m(41, c.ger[TRACO] as f32); pl.seletor(&mut p, 134.0, 440.0, 266.0, 32.0, &["Fino", "Médio", "Grosso"], v);
                 com_chave(&mut p, "Mostrar data", 494.0); let v = self.m(42, c.ger[DATA] as f32); pl.chave(&mut p, L, 494.0, v);
             }
+            4 => {
+                let tem = ia::tem_chave(); let notas = ["Do Claude Code deste PC", if ia::tem_codex() { "Do Codex deste PC" } else { "O Codex não está neste PC" }, if self.recusa { "Isso não é uma chave" } else if c.ger[IA + ia::DEEPSEEK] == 0 { "Saldo da conta na API" } else if tem { "Chave guardada" } else { "Copie a chave da API" }];
+                for (k, y) in IAS.into_iter().enumerate() {
+                    let x = pl.margem(); let d = if pl.preta() { 32.0 } else { 0.0 }; if pl.preta() { widgets::icone_ia(&mut p, k, 24.0, y - 10.0, 24.0); } pl.escreve(&mut p, ia::NOMES_IA[k], x + d, y - 1.0, 15.0, Semi, Esq, forte, 0.0);
+                    pl.escreve(&mut p, notas[k], x + d, y + 16.5, 12.5, Normal, Esq, suave, if k == ia::DEEPSEEK && (tem || c.ger[IA + k] == 1) { CHAVE[0] - x - d - 4.0 } else { 270.0 }); let v = self.m(140 + k as u16, c.ger[IA + k] as f32); pl.chave(&mut p, L, if pl.preta() { y + 3.0 } else { y - 6.0 }, v);
+                }
+                if tem || c.ger[IA + ia::DEEPSEEK] == 1 { let k = self.m(123, (self.apertado == Some(Id::Chave) && self.sobre == Some(Id::Chave)) as u8 as f32); pl.botao(&mut p, CHAVE, if tem { "Tirar chave" } else { "Colar chave" }, 13.0, (self.sobre == Some(Id::Chave)) as u8 as f32, k, false); }
+                pl.linha(&mut p, 24.0, 460.0, L - 48.0);
+                rot(&mut p, "Anel de fora", 494.0); let v = self.m(44, c.ger[FOCO] as f32); pl.seletor(&mut p, 134.0, 478.0, 266.0, 32.0, &["Semana", "5 horas"], v);
+                rot(&mut p, "Efeito", 536.0); let v = self.m(43, c.ger[ANEL] as f32); pl.seletor(&mut p, 134.0, 520.0, 266.0, 32.0, &["Pulsa", "Só gira", "Parado"], v);
+                for (i, t) in ["O número no meio é quanto resta do anel de fora.", "Âmbar: nesse ritmo, o limite acaba antes de renovar."].into_iter().enumerate() { pl.escreve(&mut p, t, 24.0, 578.0 + 17.0 * i as f32, 12.5, Normal, Esq, suave, 372.0); }
+            }
             3 => {
                 for (i, (k, n, y)) in MEDIDAS.into_iter().enumerate() { com_chave(&mut p, n, if k == GRAUS { y - 7.0 } else { y }); let v = self.m(80 + i as u16, c.ger[k] as f32); pl.chave(&mut p, L, if k == GRAUS && !pl.preta() { y - 7.0 } else { y }, v); }
                 nota(&mut p, if self.calor == Some(false) && c.ger[GRAUS] == 1 { "Processador: só com Core Temp ou Afterburner aberto" } else { "Do processador e da placa de vídeo" }, pl.margem(), 449.0);
@@ -199,7 +220,6 @@ impl Painel {
                     if !pl.velha() { for (x, l) in col { pl.apaga(&mut p, x, y - 16.0, l, 32.0, 1.0 - v); } } }
                 pl.linha(&mut p, 24.0, 542.0, L - 48.0);
                 com_chave(&mut p, "Iniciar com o Windows", 566.0); let v = self.m(61, self.auto as u8 as f32); pl.chave(&mut p, L, 566.0, v);
-                if c.ligado[CLAUDE] { rot(&mut p, "Anel do Claude", 602.0); let v = self.m(43, c.ger[ANEL] as f32); pl.seletor(&mut p, 134.0, 586.0, 266.0, 32.0, &["Pulsa", "Só gira", "Parado"], v); }
             }
         }
         let aperto = |j: &mut Self, i: u16, id: Id| j.m(120 + i, (j.apertado == Some(id) && j.sobre == Some(id)) as u8 as f32); let sobre = |j: &Self, id: Id| (j.sobre == Some(id)) as u8 as f32;
@@ -268,7 +288,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESUL
                 if id == Id::Fechar { let _ = DestroyWindow(h); return LRESULT(0); }
                 if id == Id::Busca { if let Some(a) = crate::app() { a.verifica(); } return LRESULT(0); }
                 if id == Id::Relato { crate::novidades::relata(j.cfg.tema); return LRESULT(0); }
-                if j.muda(id, x) { if id == Id::Auto { crate::inicia_com_windows(Some(j.auto)); } else if !matches!(id, Id::Aba(_)) { manda(j, true); } }
+                if j.muda(id, x) || id == Id::Chave { if id == Id::Chave { if let Some(a) = crate::app() { a.pede_ias(); } } else if id == Id::Auto { crate::inicia_com_windows(Some(j.auto)); } else if !matches!(id, Id::Aba(_)) { manda(j, true); } }
             }
         }
         WM_MOUSEWHEEL => if let Some(Id::Barra(i)) = j.sobre { let t = j.cfg.tema as usize; let d = ((wp.0 >> 16) as i16 as i32).signum() * 2; j.cfg.est[t][i] = (j.cfg.est[t][i] as i32 + d).clamp(0, 100) as u8; manda(j, true); acorda(j); },

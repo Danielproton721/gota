@@ -8,23 +8,37 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
 - **Clicar**: solta bolhas. No widget de música, os botões controlam o player.
 - **No tema Windows 98**: o × do título esconde o widget e o ? abre o painel. No calendário, as setas trocam o mês e o ano, e o dia grande volta para hoje.
 - **Botão direito** no widget, ou o ícone da gota na bandeja: menu rápido, com esconder um ou todos os widgets, atualizações e novidades.
-- **Personalizar**: clique no ícone da bandeja, ou abra o Gota de novo. Tem quatro abas:
+- **Personalizar**: clique no ícone da bandeja, ou abra o Gota de novo. Tem cinco abas:
   - *Vidro*: cantos, desfoque, opacidade, refração, prisma, luz nas bordas, sombra e bolhas. No Windows 98 a aba vira *Janela*: cor do título, opacidade e sombra.
   - *Estilos*: relógio (vidro, placa, ponteiros), 12 ou 24 horas, traço, data, e player (completo, compacto, capa grande).
-  - *Widgets*: quais aparecem na tela, o formato (2×1 ou 1×1) e o tamanho de cada um, iniciar com o Windows e o efeito do anel do Claude.
+  - *Widgets*: quais aparecem na tela, o formato (2×1 ou 1×1) e o tamanho de cada um, e iniciar com o Windows.
     O 1×1 tem 180 de lado: dois, com o vão de 20 entre eles, dão os 380 de um 2×1. No relógio, o 1×1 é o estilo de ponteiros. Quem está encostado numa borda da tela continua encostado ao mudar de formato.
   - *Desempenho*: processador, placa de vídeo, memória RAM, temperaturas e quais discos aparecem (até seis).
+  - *IA*: quais aparecem (Claude, Codex, DeepSeek), a chave da DeepSeek, qual limite fica no anel de fora e o efeito dos anéis.
   - No rodapé ficam a versão instalada e o botão *Verificar atualização*, que vira *Atualizar para a x.y.z* quando há versão nova. *Relatar bug* abre um formulário no site.
 
-**Claude.** O widget lê três coisas da pasta do Claude Code (`%USERPROFILE%\.claude` ou `CLAUDE_CONFIG_DIR`), uma vez por segundo e só quando está à vista:
+**Limites de IA.** Tudo é lido numa tarefa separada, uma vez por segundo e só quando o widget está à vista.
+
+*O ritmo.* Cada limite tem uma duração e uma hora para renovar, então dá para saber quando ele começou. Se pelo menos um décimo do tempo e um décimo do limite já passaram,
+o Gota divide um pelo outro: se no ritmo médio o limite acaba antes de renovar, o anel fica âmbar. *Resta* é o que falta do anel de fora, dividido pelos dias até renovar.
+O anel de fora é a semana e o de dentro, as 5 horas; a aba *IA* inverte os dois.
+
+*Claude.* São três coisas da pasta do Claude Code (`%USERPROFILE%\.claude` ou `CLAUDE_CONFIG_DIR`):
 o estado de cada sessão aberta, em `sessions`; os números de uso no fim de cada conversa, em `projects`; e o último limite do plano que o próprio
 Claude Code guardou, em `.claude.json`. O limite some depois de uma hora ou quando a janela dele vence, para não mostrar número velho.
 Para o limite não envelhecer, o Gota roda `claude -p /usage` sem janela, em prioridade baixa: a cada 5 minutos com o Claude em uso, a cada 30 parado, e logo depois que a janela de 5 horas renova.
 Quem fala com a conta é o Claude Code; o comando não chama o modelo, não abre sessão e não carrega plugins nem servidores MCP. Se ele responder que falta entrar, o anel vira um botão que abre `claude auth login`.
-O anel de fora é o limite de 5 horas e o de dentro, o da semana. Sem o Claude Code do terminal, ou numa conta sem limite de plano, o anel mostra o contexto.
+Sem o Claude Code do terminal, ou numa conta sem limite de plano, o anel mostra o contexto.
 A porcentagem do contexto é a do ponto em que o Claude Code resume a conversa (400 mil tokens nos modelos atuais, ou o que estiver em `modelSettings`).
 Os tokens de hoje somam entrada, escrita de cache e saída de todas as conversas; a releitura do cache fica de fora.
-O texto das conversas não é guardado nem enviado, e as credenciais nunca são abertas.
+
+*Codex.* A cada resposta, o Codex anota os limites da conta no registro da sessão (`%USERPROFILE%\.codex\sessions` ou `CODEX_HOME`). O Gota lê o fim do registro mais novo e pega só os números.
+Nada é consultado na internet, então vale o último uso neste PC. Se a janela já venceu, o limite volta a zero com a nota *renovou*.
+
+*DeepSeek.* A cada 10 minutos, um `GET https://api.deepseek.com/user/balance` com a chave que a pessoa colou no painel. A chave fica no Gerenciador de Credenciais do Windows (`Gota/DeepSeek`),
+não aparece na tela, não vai para o `gota.cfg` e não segue redirecionamento. *Tirar chave* e o desinstalador a apagam.
+
+O texto das conversas não é guardado nem enviado, e as credenciais do Claude e do Codex nunca são abertas.
 
 **Temperaturas.** A da placa de vídeo vem do próprio Windows e vale para NVIDIA, AMD e Intel. A do processador o Windows não entrega
 a programas comuns: o Gota a lê do Core Temp ou do MSI Afterburner quando um deles está aberto, ou da zona térmica da placa-mãe,
@@ -74,7 +88,8 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 | `src/tela.rs` | monitores, zoom de cada um e tamanho do texto do Windows |
 | `src/fisica.rs` | molas e bolhas |
 | `src/sensores.rs` | uso, temperaturas e discos, numa tarefa separada |
-| `src/claude.rs` | estado, contexto, tokens e limite do Claude Code, numa tarefa separada |
+| `src/ia.rs` | o widget de limites: Codex, DeepSeek, a conta do ritmo e a tarefa que lê tudo |
+| `src/claude.rs` | estado, contexto, tokens e limite do Claude Code |
 | `src/widgets.rs` | o conteúdo e os estilos de cada widget |
 | `src/config.rs` | todas as opções, com os padrões de cada tema |
 | `src/painel.rs` | painel de personalização |
@@ -93,7 +108,7 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 - `--ajuste "liquid.cantos=80;bolhas=2"` muda opções só naquela execução; `--demo` usa dados de exemplo; `--fundo arq.raw` troca o papel de parede.
 - `--ensaio "painel|toque:x0,y0,x1,y1"` clica no painel fora da tela; `--fotos-painel` e `--fotos-instalador <pasta>` gravam as telas.
 - `gota.exe --sensores` escreve no terminal o que o PC entrega: uso, temperaturas e discos.
-- `gota.exe --claude` escreve no terminal o que o widget do Claude lê, e quanto tempo leva.
+- `gota.exe --ia` escreve no terminal o que o widget de limites lê, e quanto tempo leva.
 - `GOTA_LOG=1` mostra os quadros por segundo; `GOTA_SEMPRE=1` desliga a pausa automática, para medir.
 
 ## Referências

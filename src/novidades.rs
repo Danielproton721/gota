@@ -64,22 +64,24 @@ impl Drop for Alca { fn drop(&mut self) { unsafe { let _ = WinHttpCloseHandle(se
 fn abre(h: *mut core::ffi::c_void) -> Res<Alca> { if h.is_null() { Err("Sem conexão com a internet".into()) } else { Ok(Alca(h)) } }
 
 /// Baixa um arquivo do site, sempre por HTTPS. `teto` impede que uma resposta errada encha a memória.
-fn baixa(nome: &str, teto: usize, prog: impl Fn(usize)) -> Res<Vec<u8>> { unsafe {
+fn baixa(nome: &str, teto: usize, prog: impl Fn(usize)) -> Res<Vec<u8>> { match pede(SITE, nome, None, teto, prog)? { (200, b) => Ok(b), (st, _) => Err(format!("O site respondeu com erro {st}")) } }
+/// Um GET em `dono`, sempre por HTTPS: devolve o código e o corpo. Com `cab` (cabeçalhos, que podem levar uma chave), nunca segue redirecionamento.
+pub fn pede(dono: &str, nome: &str, cab: Option<&str>, teto: usize, prog: impl Fn(usize)) -> Res<(u32, Vec<u8>)> { unsafe {
     // nos ensaios (GOTA_TESTE), GOTA_ORIGEM=porta troca o site por um servidor local
     let local = std::env::var("GOTA_TESTE").and(std::env::var("GOTA_ORIGEM")).ok().and_then(|p| p.parse::<u16>().ok());
-    let (dono, porta, modo) = match local { Some(p) => ("localhost", p, WINHTTP_FLAG_REFRESH), None => (SITE, 443, WINHTTP_FLAG_REFRESH | WINHTTP_FLAG_SECURE) };
+    let (dono, porta, modo) = match local { Some(p) => ("localhost", p, WINHTTP_FLAG_REFRESH), None => (dono, 443, WINHTTP_FLAG_REFRESH | WINHTTP_FLAG_SECURE) };
     let rede = |_| "Sem conexão com a internet".to_string();
     let s = abre(WinHttpOpen(&HSTRING::from(format!("Gota/{VERSAO}")), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
     let _ = WinHttpSetTimeouts(s.0, 8000, 8000, 15000, 15000);
     let c = abre(WinHttpConnect(s.0, &HSTRING::from(dono), porta, 0))?;
     let r = abre(WinHttpOpenRequest(c.0, w!("GET"), &HSTRING::from(format!("/{nome}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), modo))?;
-    WinHttpSendRequest(r.0, None, None, 0, 0, 0).map_err(rede)?; WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(rede)?;
+    let cab: Option<Vec<u16>> = cab.map(|c| c.encode_utf16().collect()); if cab.is_some() { let _ = WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes())); }
+    WinHttpSendRequest(r.0, cab.as_deref(), None, 0, 0, 0).map_err(rede)?; WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(rede)?;
     let (mut st, mut n) = (0u32, 4u32); WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut st as *mut _ as _), &mut n, std::ptr::null_mut()).map_err(rede)?;
-    if st != 200 { return Err(format!("O site respondeu com erro {st}")); }
     let mut tudo = Vec::new(); let mut b = vec![0u8; 32768];
     loop {
         let mut n = 0u32; WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n).map_err(|_| "A conexão caiu no meio".to_string())?;
-        if n == 0 { return Ok(tudo); }
+        if n == 0 { return Ok((st, tudo)); }
         tudo.extend_from_slice(&b[..n as usize]); prog(tudo.len()); if tudo.len() > teto { return Err("O arquivo veio maior que o esperado".into()); }
     }
 } }

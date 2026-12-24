@@ -98,15 +98,16 @@ impl Pele {
     pub fn apaga(&self, p: &mut Pincel, x: f32, y: f32, l: f32, a: f32, k: f32) { let k = 0.55 * k.clamp(0.0, 1.0); if self.preta() { p.barra(x, y, l, a, a / 2.0, rgb(0x121213, k)); } else { p.barra(x, y + 3.0, l, a - 6.0, 3.0, rgb(0xffffff, k)); } }
     /// Botão que fica apertado (98). Devolve quanto o conteúdo afunda.
     fn tecla(&self, p: &mut Pincel, q: [f32; 4], baixa: bool) -> f32 { retro::botao(p, q, baixa); if !baixa { return 0.0; } let r = retro::r(p, q[0], q[1], q[2], q[3]); let u = 2 * (p.e.round() as i32).max(1); xadrez(p, [r[0] + u, r[1] + u, r[2] - u, r[3] - u]); 1.0 }
-    pub fn abas(&self, p: &mut Pincel, nomes: &[&str], x: f32, l: f32, pos: f32) {
-        let n = nomes.len(); let perto = |i: usize| (1.0 - (pos - i as f32).abs()).clamp(0.0, 1.0); let meio = |i: usize| x + l * (i as f32 + 0.5);
+    /// `faixas`: x e largura de cada aba.
+    pub fn abas(&self, p: &mut Pincel, nomes: &[&str], faixas: &[(f32, f32)], pos: f32) {
+        let n = nomes.len(); let perto = |i: usize| (1.0 - (pos - i as f32).abs()).clamp(0.0, 1.0); let meio = |i: usize| faixas[i].0 + faixas[i].1 / 2.0;
         if self.preta() {
             for (i, t) in nomes.iter().enumerate() { p.texto(t, meio(i), 271.0, 15.0, Semi, Meio, rgb(0xffffff, 0.56 + 0.44 * perto(i)), 0.0); }
-            p.barra(x, 287.0, l * n as f32, 1.0, 0.5, rgb(0xffffff, 0.12)); p.barra(x + l * (pos + 0.5) - 16.0, 286.0, 32.0, 3.0, 1.5, BRANCO); return;
+            p.barra(faixas[0].0, 287.0, faixas[n - 1].0 + faixas[n - 1].1 - faixas[0].0, 1.0, 0.5, rgb(0xffffff, 0.12)); let q = pos.clamp(0.0, n as f32 - 1.0); let k = (q as usize).min(n - 2); p.barra(meio(k) + (meio(k + 1) - meio(k)) * (q - k as f32) - 16.0, 286.0, 32.0, 3.0, 1.5, BRANCO); return;
         }
         let atual = pos.round() as usize; if !self.velha() { p.barra(9.0, 287.0, 402.0, 1.0, 0.0, rgb(0x8a9296, 1.0)); }
         for i in (0..n).filter(|i| *i != atual).chain([atual]) {      // a escolhida por último, por cima das vizinhas
-            let s = i == atual; let (x, y, w, h) = (x + l * i as f32 - if s { 2.0 } else { 0.0 }, if s { 260.0 } else { 263.0 }, l + if s { 4.0 } else { 0.0 }, if s { 29.0 } else { 24.0 });
+            let s = i == atual; let (x, l) = faixas[i]; let (x, y, w, h) = (x - if s { 2.0 } else { 0.0 }, if s { 260.0 } else { 263.0 }, l + if s { 4.0 } else { 0.0 }, if s { 29.0 } else { 24.0 });
             if self.velha() { retro::aba(p, x, y, w, h, s); }
             else { p.forma_cor(x + w / 2.0, y + h / 2.0, w / 2.0, h / 2.0, |a, b| { let d = ret(a, b + 3.0, w / 2.0, h / 2.0 + 3.0 + 6.0, 3.0).max(b - h / 2.0).max(-b - h / 2.0); let topo = ret(a, b - 6.0, w / 2.0, h / 2.0 + 6.0, 3.0); let c = if topo > -1.0 { c3(0x8a9296) } else if s { [1.0; 3] } else { aero(b / h + 0.5, 0.0, 0.0) }; (d.max(topo), [c[0], c[1], c[2], 1.0]) }); }
             self.escreve(p, nomes[i], meio(i), y + if s { 18.0 } else { 17.0 }, 14.0, Normal, Meio, self.texto(), l - 6.0);

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Widgets de vidro para a área de trabalho do Windows, em Rust.</strong><br>
-  Relógio, calendário, desempenho, música e Claude Code num vidro que entorta o que está atrás e abre a luz em cores nas quinas.
+  Relógio, calendário, desempenho, música e limites de IA num vidro que entorta o que está atrás e abre a luz em cores nas quinas.
 </p>
 
 <p align="center">
@@ -66,8 +66,8 @@
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/formato-liquid.webp" alt="Tema Liquid Glass: Desempenho e Claude quadrados, lado a lado, em cima do player largo"></td>
-    <td width="33%"><img src="docs/formato-vista.webp" alt="Tema Windows Vista: Calendário e player quadrados em cima do widget do Claude largo"></td>
+    <td width="33%"><img src="docs/formato-liquid.webp" alt="Tema Liquid Glass: Desempenho e Limites de IA quadrados, lado a lado, em cima do player largo"></td>
+    <td width="33%"><img src="docs/formato-vista.webp" alt="Tema Windows Vista: Limites de IA e calendário quadrados em cima do Desempenho largo"></td>
     <td width="33%"><img src="docs/formato-98.webp" alt="Tema Windows 98: Desempenho e player quadrados em cima do calendário largo"></td>
   </tr>
 </table>
@@ -85,30 +85,33 @@ Cada widget em 2×1 ou 1×1. Dois quadrados lado a lado têm a largura de um lar
 
 Uso do processador, da placa de vídeo e da memória RAM, com temperaturas. O espaço nos discos é opcional: escolha quais aparecem.
 
-### Claude Code
+### Limites de IA
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/claude-liquid.webp" alt="Widget do Claude no tema Liquid Glass: rodando um comando, com o anel verde girando"><br><sub>Trabalhando: o anel gira</sub></td>
-    <td width="33%"><img src="docs/claude-vista.webp" alt="O mesmo widget no tema Windows Vista: esperando você, com o anel aceso"><br><sub>Precisa de você: o anel pulsa</sub></td>
-    <td width="33%"><img src="docs/claude-98.webp" alt="O mesmo widget no tema Windows 98: respondeu há 3 minutos"><br><sub>Terminou: há quanto tempo respondeu</sub></td>
+    <td width="33%"><img src="docs/ia-liquid.webp" alt="Widget de limites no tema Liquid Glass: Claude e Codex com dois anéis cada, e o saldo da DeepSeek"></td>
+    <td width="33%"><img src="docs/ia-vista.webp" alt="O mesmo widget no tema Windows Vista"></td>
+    <td width="33%"><img src="docs/ia-98.webp" alt="O mesmo widget no tema Windows 98, com anéis de luzes"></td>
   </tr>
 </table>
 
-Para quem usa o [Claude Code](https://code.claude.com/docs): quanto do limite de 5 horas e da semana você já usou, o que ele está fazendo agora, o contexto da sessão e os tokens novos de hoje. Com várias sessões abertas, aparece primeiro a que precisa de você. O anel pode girar e pulsar, só girar ou ficar parado.
+Claude, Codex e DeepSeek num widget só: quanto do limite já foi, quando renova e quanto dá para gastar por dia. Se, no ritmo atual, ele acabar antes de renovar, o anel fica âmbar e o widget diz em quanto tempo. Você escolhe quais aparecem na aba *IA*.
 
-O limite se atualiza sozinho: o Gota roda o comando oficial `/usage` do Claude Code instalado no PC, que não gasta tokens, a cada 5 minutos enquanto você usa e a cada 30 quando está parado. Precisa do Claude Code do terminal, 2.1.292 ou mais novo, com um plano que tenha limite. Se faltar entrar na conta, clique no anel: ele abre o login do próprio Claude Code.
+- **Claude**: o limite da semana e o de 5 horas, o que o [Claude Code](https://code.claude.com/docs) está fazendo agora, o contexto da sessão e os tokens novos de hoje. O anel gira enquanto ele trabalha e pulsa quando precisa de você. Precisa do Claude Code do terminal, 2.1.292 ou mais novo, com um plano que tenha limite; se faltar entrar na conta, clique no anel.
+- **Codex**: o plano e os limites que o próprio Codex anota no PC a cada resposta. Vale o último uso neste PC.
+- **DeepSeek**: o saldo da conta na API. Copie a sua chave e clique em *Colar chave*. Ela fica no Gerenciador de Credenciais do Windows e só vai para `api.deepseek.com`, na consulta oficial de saldo.
 
-O resto vem dos arquivos que o Claude Code já deixa no PC. O Gota não abre as suas credenciais, não envia suas conversas e não tem ligação com a Anthropic. Sem o Claude Code instalado, o widget nasce desligado.
+O Gota não abre as credenciais do Claude nem do Codex, não envia suas conversas e não tem ligação com nenhuma das três empresas. O limite do Claude vem do comando oficial `/usage`, que não gasta tokens.
 
 ### Tudo se ajusta no painel
 
 <table>
   <tr>
-    <td width="25%"><img src="docs/painel-vidro.webp" alt="Aba Vidro: cantos, desfoque, opacidade, refração e prisma"></td>
-    <td width="25%"><img src="docs/painel-estilos.webp" alt="Aba Estilos: formatos do relógio e do player"></td>
-    <td width="25%"><img src="docs/painel-widgets.webp" alt="Aba Widgets: quais aparecem na tela, o formato e o tamanho de cada um"></td>
-    <td width="25%"><img src="docs/painel-desempenho.webp" alt="Aba Desempenho: medidas, temperaturas e discos"></td>
+    <td width="20%"><img src="docs/painel-vidro.webp" alt="Aba Vidro: cantos, desfoque, opacidade, refração e prisma"></td>
+    <td width="20%"><img src="docs/painel-estilos.webp" alt="Aba Estilos: formatos do relógio e do player"></td>
+    <td width="20%"><img src="docs/painel-widgets.webp" alt="Aba Widgets: quais aparecem na tela, o formato e o tamanho de cada um"></td>
+    <td width="20%"><img src="docs/painel-desempenho.webp" alt="Aba Desempenho: medidas, temperaturas e discos"></td>
+    <td width="20%"><img src="docs/painel-ia.webp" alt="Aba IA: Claude, Codex e DeepSeek, qual limite fica no anel de fora e o efeito dos anéis"></td>
   </tr>
 </table>
 
@@ -184,4 +187,4 @@ O código é aberto para a comunidade, com um limite: nada de uso comercial. Val
 
 Este resumo só ajuda a entender; o que vale é o texto da licença. Para uso comercial, abra uma issue e peça autorização.
 
-<sub>© 2026 Danielproton721. Projeto independente, sem vínculo com a Apple nem com a Microsoft. Liquid Glass é da Apple; Windows, Windows Vista e Windows 98 são da Microsoft.</sub>
+<sub>© 2026 Danielproton721. Projeto independente, sem vínculo com as empresas citadas. Liquid Glass é da Apple; Windows, Windows Vista e Windows 98 são da Microsoft; Claude é da Anthropic, Codex é da OpenAI e DeepSeek é da DeepSeek. Os ícones das IAs são desenhos próprios, não os logotipos oficiais.</sub>

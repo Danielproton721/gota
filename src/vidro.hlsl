@@ -13,7 +13,7 @@ cbuffer Cena : register(b0) {
     float4 extra;           // amostras do espectro (cai em GPU fraca); refração; prisma; opacidade
     float4 forma;           // relógio: disco, placa; luz na borda; sombra
     float4 retro;           // Windows 98: quanto já entrou (0..1), tamanho do ponto, entrando (1) ou saindo (0), na troca
-    float4 anelA, anelB, anelC; // anel do Claude: centro (-1..1) e meio tamanho; cheio, girando, chamando, raio; meia espessura, widget (-1 = nenhum), giro no 98, anel de dentro (-1 = nenhum)
+    float4 A[8];            // anéis do Claude e do Codex, quatro linhas cada: [0] centro (-1..1) e meio tamanho  [1] cheio, girando, chamando, raio  [2] meia espessura, widget (-1 = nenhum), giro no 98, anel de dentro (-1 = nenhum)  [3] âmbar: fora, dentro
     float4 W[MAX_W * 4];    // [0] cx,cy,hx,hy  [1] raio,tipo,mistura,opacidade  [2] atlas uv  [3] foco,raio da placa do relógio,bisel,clarear
     float4 B[MAX_B];        // x,y,raio,brilho
 };
@@ -264,35 +264,40 @@ float3 vista(float2 p, Campo c, float2 L) {
 static const float PONTOS[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 float trama(float2 p) { uint2 q = (uint2)(p / retro.y) % 4; return (PONTOS[q.y * 4 + q.x] + .5) / 16; }
 
-// ---------- anel do Claude ----------
+// ---------- anéis dos limites de IA ----------
+static const float V = 6.2831853;
+// Um arco no estilo dos anéis de Atividade: trilho no tom da cor, pontas redondas, claro na ponta e com sombra na frente dela.
+float4 arco(float2 u, float r, float a, float f, float R, float H, float3 cor, float px) {
+    float faixa = saturate(.5 - (abs(r - R) - H) / px); float4 o = float4(lerp(cor, 1, .35), 1) * .23 * faixa;
+    if (f <= .004) return o;
+    float2 ini = float2(0, -R), fim = float2(sin(f * V), -cos(f * V)) * R; float di = length(u - ini), df = length(u - fim), d = (a <= f ? abs(r - R) : min(di, df)) - H;
+    float3 k = lerp(cor * .80, lerp(cor, 1, .10), a <= f ? smoothstep(0, 1, a / f) : di < df ? 0 : 1);
+    o = lerp(o, float4(k, 1), saturate(.5 - d / px));
+    float s = a > f || f > .92 ? exp(-max(df - H, 0) / (H * .55)) * faixa * .38 * (a > f || a < .25) : 0; if (df < H) s = 0;
+    return o * (1 - s) + float4(0, 0, 0, s);
+}
 // `q` é o ponto no widget (-1..1) e `px` o tamanho de um pixel nas unidades dele. Devolve cor pré-multiplicada.
-float4 anelClaude(float2 q, float px, float tema) {
-    float2 u = (q - anelA.xy) * anelA.zw; float R = anelB.w, H = anelC.x, r = length(u);
+float4 anelIa(float4 a0, float4 a1, float4 a2, float4 a3, float2 q, float px, float tema) {
+    float2 u = (q - a0.xy) * a0.zw; float R = a1.w, H = a2.x, r = length(u);
     if (r > R + H + 14) return 0;
-    const float V = 6.2831853; float a = frac(atan2(u.x, -u.y) / V + 1), d = abs(r - R) - H;
-    float3 verde = lerp(float3(.19, .82, .35), float3(.61, .91, .29), tema), claro = lerp(verde, 1, .40);
-    float cob = saturate(.5 - d / px), pulso = anelB.z * (.5 + .5 * sin(tela.z * 3.4));
-    float4 o = float4(1, 1, 1, 1) * cob * .20;                                             // trilho
-    o = lerp(o, float4(verde, 1) * cob, .75 * pulso);
-    float h = anelB.x * V, da = a <= anelB.x ? d : min(length(u - float2(0, -R)), length(u - float2(sin(h), -cos(h)) * R)) - H;
-    o = lerp(o, float4(verde, 1), anelB.x > .004 ? saturate(.5 - da / px) : 0);            // quanto do contexto está cheio
+    float a = frac(atan2(u.x, -u.y) / V + 1), d = abs(r - R) - H; const float3 ambar = float3(1, .70, .25);
+    float3 verde = lerp(float3(.19, .82, .35), float3(.61, .91, .29), tema), cor = lerp(verde, ambar, a3.x), claro = lerp(cor, 1, .45);
+    float cob = saturate(.5 - d / px), pulso = a1.z * (.5 + .5 * sin(tela.z * 3.4));
+    float4 o = arco(u, r, a, a1.x, R, H, cor, px); o = lerp(o, float4(cor, 1), cob * .75 * pulso);
     // cometa: cabeça redonda e cauda que some atrás dela
     float g = frac(tela.z * .52), atras = frac(g - a); float2 c = float2(sin(g * V), -cos(g * V)) * R; float dc = length(u - c);
     float cauda = pow(saturate(1 - atras / .42), 1.8) * cob, ponta = saturate(.5 - (dc - H) / px);
-    o = lerp(o, float4(lerp(verde, claro, max(pow(cauda, 4), ponta)), 1), max(cauda * .95, ponta) * anelB.y);
-    if (anelC.w >= 0) {        // por dentro, mais fino: a semana
-        float R2 = R - H - 6, H2 = 1.8, d2 = abs(r - R2) - H2, f = anelC.w * V, e2 = a <= anelC.w ? d2 : min(length(u - float2(0, -R2)), length(u - float2(sin(f), -cos(f)) * R2)) - H2;
-        o += float4(1, 1, 1, 1) * .16 * saturate(.5 - d2 / px) * (1 - o.a); o = lerp(o, float4(lerp(verde, claro, .8), 1), anelC.w > .004 ? saturate(.5 - e2 / px) : 0);
-    }
-    float luzinha = (exp(-max(dc - H, 0) / 4.5) * .42 * anelB.y + exp(-max(d, 0) / 4.5) * .34 * pulso) * (1 - o.a);
-    return o + float4(verde, 1) * luzinha;
+    o = lerp(o, float4(lerp(cor, claro, max(pow(cauda, 4), ponta)), 1), max(cauda * .95, ponta) * a1.y);
+    if (a2.w >= 0) { float4 n = arco(u, r, a, a2.w, R - H * 2.4, H, lerp(lerp(verde, 1, .55), float3(1, .82, .54), a3.y), px); o = o * (1 - n.a) + n; }        // por dentro, a outra janela
+    float luzinha = (exp(-max(dc - H, 0) / 4.5) * .42 * a1.y + exp(-max(d, 0) / 4.5) * .34 * pulso) * (1 - o.a);
+    return o + float4(cor, 1) * luzinha;
 }
 // No 98: dezesseis luzes duras, em pontos do tamanho dos da tela; trabalhando, três delas correm.
-float4 anel98(float2 q) {
-    float2 u = (q - anelA.xy) * anelA.zw; float r = length(u); bool fora = abs(r - anelB.w) <= anelC.x, dentro = anelC.w >= 0 && abs(r - (anelB.w - anelC.x - 4)) <= 1.6; if (!fora && !dentro) return 0;
-    float a = frac(atan2(u.x, -u.y) / 6.2831853 + 1) * 16, i = floor(a); if (dentro) return float4(a < anelC.w * 16 ? float3(0, .62, 0) : float3(0, .16, 0), 1); if (abs(frac(a) - .5) * r * .3927 > r * .19635 - 1.5) return 0;
-    float atras = (anelC.z - i + 32) % 16; bool corre = anelB.y > .5 && atras < 3, pisca = anelB.z > .5 && anelC.z % 8 < 4;
-    return float4(corre ? float3(.62, 1, .62) : pisca || i < round(anelB.x * 16) ? float3(0, .88, 0) : float3(0, .22, 0), 1);
+float4 anel98(float4 a0, float4 a1, float4 a2, float4 a3, float2 q) {
+    float2 u = (q - a0.xy) * a0.zw; float r = length(u); bool fora = abs(r - a1.w) <= a2.x, dentro = a2.w >= 0 && abs(r - (a1.w - a2.x - 4)) <= 1.6; if (!fora && !dentro) return 0;
+    float a = frac(atan2(u.x, -u.y) / V + 1) * 16, i = floor(a); if (dentro) { float3 c = a3.y > .5 ? float3(1, .62, 0) : float3(0, .62, 0); return float4(a < a2.w * 16 ? c : c * .26, 1); } if (abs(frac(a) - .5) * r * .3927 > r * .19635 - 1.5) return 0;
+    float atras = (a2.z - i + 32) % 16; bool corre = a1.y > .5 && atras < 3, pisca = a1.z > .5 && a2.z % 8 < 4; float3 c = a3.x > .5 ? float3(1, .70, 0) : float3(0, .88, 0);
+    return float4(corre ? lerp(c, 1, .62) : pisca || i < round(a1.x * 16) ? c : c * .25, 1);
 }
 
 float4 ps(float4 sp : SV_Position) : SV_Target {
@@ -342,10 +347,11 @@ float4 ps(float4 sp : SV_Position) : SV_Target {
         r.rgb *= 1 - som; r.a = r.a * (1 - som) + som;
         o *= b.w;
         r = r * (1 - o.a) + o;
-        [branch] if (i == (int)anelC.y) {
+        [loop] for (int n = 0; n < 8; n += 4) {
+            [branch] if (i != (int)A[n + 2].y) continue;
             float2 bloco = retro.y * .5;       // no 98 cada ponto do desenho ocupa um quadradinho inteiro
-            float4 n = (velho ? anel98(((floor((p - a.xy + a.zw) / bloco) + .5) * bloco - a.zw) / a.zw) : anelClaude(q, anelA.z / a.z, tema)) * b.w;
-            r = r * (1 - n.a) + n;
+            float4 v = (velho ? anel98(A[n], A[n + 1], A[n + 2], A[n + 3], ((floor((p - a.xy + a.zw) / bloco) + .5) * bloco - a.zw) / a.zw) : anelIa(A[n], A[n + 1], A[n + 2], A[n + 3], q, A[n].z / a.z, tema)) * b.w;
+            r = r * (1 - v.a) + v;
         }
     }
     return r;

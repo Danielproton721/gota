@@ -2,7 +2,7 @@
 //! Gota: widgets de vidro na área de trabalho. Uma camada transparente desenha tudo na GPU;
 //! cada widget tem uma janelinha invisível só para receber o mouse.
 #[cfg(feature = "filme")] mod filme;
-mod claude; mod novidades; mod sensores; mod tela; mod config; mod fisica; mod fundo; mod gpu; mod instalador; mod musica; mod painel; mod pele; mod pincel; mod retro; mod ui; mod widgets;
+mod claude; mod ia; mod novidades; mod sensores; mod tela; mod config; mod fisica; mod fundo; mod gpu; mod instalador; mod musica; mod painel; mod pele; mod pincel; mod retro; mod ui; mod widgets;
 
 use config::*;
 use fisica::{projeta, Bolhas, Mola};
@@ -41,8 +41,8 @@ struct App {
     /// Entre os dois vidros; `retro` é quanto do Windows 98 já entrou.
     tema: Mola, retro: Mola, uniao: Mola, luz: (Mola, Mola), fosco: Mola, sdf_mix: Mola, arrasto: Option<Arrasto>, sobre: Option<usize>, ocultos: bool,
     ini: Instant, ult: Instant, minuto: u16, dia: u16, sis: Sis, sens: std::sync::mpsc::Sender<sensores::Pedido>, mus: std::sync::mpsc::Sender<musica::Cmd>,
-    /// O que o Claude está fazendo, e o anel dele: limite de 5 horas, girando (trabalha), pulsando (espera a pessoa) e a semana, no anel de dentro. `volta` é o passo do giro no 98.
-    cl: claude::Leitura, clt: std::sync::mpsc::Sender<()>, anel: [Mola; 4], volta: u32,
+    /// Os limites de cada IA, e os anéis: o de fora, girando (trabalha), pulsando (espera a pessoa), o de dentro e o âmbar dos dois. `volta` é o passo do giro no 98.
+    ias: ia::Leitura, iat: std::sync::mpsc::Sender<ia::Pedido>, anel: [[Mola; 6]; NANEL], volta: u32,
     msg: HWND, taskbar: u32, sujo: bool, tiques: u32,
     /// Só para medir desempenho: GOTA_SEMPRE=1 desliga a pausa automática.
     /// `mudo`: conferência sem mostrar nada na tela nem gravar preferências.
@@ -84,10 +84,10 @@ impl App {
         let (v, novas) = self.afere(); if !novas && !v.contains(&true) { return; }
         for i in 0..N { if v[i] { self.refaz(i); } else if novas { self.pinta(i, false); } } self.arruma(); self.guarda();
     }
-    /// Anota onde a pessoa deixou cada widget e quais ficaram encostados, com as escalas `e`.
-    fn assenta(&mut self, e: [f32; N]) {
-        self.casa = std::array::from_fn(|i| (self.w[i].x.alvo, self.w[i].y.alvo)); let m: [(f32, f32); N] = std::array::from_fn(|i| { let t = tam(i, &self.cfg); (t.0 * e[i] / 2.0, t.1 * e[i] / 2.0) });
-        self.juntos = std::array::from_fn(|i| std::array::from_fn(|j| { let (a, b) = (self.casa[i], self.casa[j]); let g = 10.0 * e[i].min(e[j]) - 1.0; self.w[i].ligado && self.w[j].ligado && (a.0 - b.0).abs() < m[i].0 + m[j].0 + g && (a.1 - b.1).abs() < m[i].1 + m[j].1 + g }));
+    /// Anota onde a pessoa deixou cada widget e quais ficaram encostados, com as escalas `e` e as alturas `alt` daquela hora.
+    fn assenta(&mut self, e: [f32; N], alt: [f32; N]) {
+        self.casa = std::array::from_fn(|i| (self.w[i].x.alvo, self.w[i].y.alvo)); let m: [(f32, f32); N] = std::array::from_fn(|i| { let t = tam(i, &self.cfg); (t.0 * e[i] / 2.0, alt[i] * e[i] / 2.0) }); let topo = |i: usize| self.casa[i].1 - (tam(i, &self.cfg).1 - alt[i]) * e[i] / 2.0;
+        self.juntos = std::array::from_fn(|i| std::array::from_fn(|j| { let (a, b) = (self.casa[i], self.casa[j]); let g = 10.0 * e[i].min(e[j]) - 1.0; self.w[i].ligado && self.w[j].ligado && (a.0 - b.0).abs() < m[i].0 + m[j].0 + g && (topo(i) - topo(j)).abs() < m[i].1 + m[j].1 + g }));
     }
     /// Quando alguém muda de tamanho ou aparece, quem ficou em cima do vizinho vai para o lugar livre mais próximo.
     fn arruma(&mut self) {
@@ -120,8 +120,8 @@ impl App {
             RELOGIO if velho => retro::relogio(&mut p, &t, c, false),
             CALENDARIO if velho => retro::calendario(&mut p, &t, c),
             SISTEMA if velho => retro::sistema(&mut p, &self.sis, c),
-            CLAUDE if velho => retro::claude(&mut p, &self.cl, c),
-            CLAUDE => widgets::claude(&mut p, &self.cl, c),
+            CLAUDE if velho => retro::limites(&mut p, &self.ias, c),
+            CLAUDE => widgets::limites(&mut p, &self.ias, c),
             RELOGIO => relogio(&mut p, &t, c),
             CALENDARIO => calendario(&mut p, &t, c),
             SISTEMA => sistema(&mut p, &self.sis, c),
@@ -162,7 +162,7 @@ impl App {
         if self.tiques % 2 == 0 && (painel::aberto() || self.w[SISTEMA].ligado && !self.ocultos) { self.mede(painel::aberto()); }
         if self.ocultos { return; }
         if self.precisa_fundo() { let _ = self.fundo.retoma(); } else { self.fundo.pausa(); }
-        if self.w[CLAUDE].ligado && !demo() { let _ = self.clt.send(()); }
+        if self.w[CLAUDE].ligado { self.pede_ias(); }
         let t = agora();
         if t.wMinute != self.minuto {
             let vidro = self.cfg.digitos(); self.minuto = t.wMinute; if self.w[RELOGIO].ligado { if vidro { self.hora(true); } self.pinta(RELOGIO, false); }
@@ -196,11 +196,18 @@ impl App {
         let Some(s) = sensores::estado() else { return }; let muda = s.visivel() != self.sis.visivel(); self.sis = s;
         if muda { self.pinta(SISTEMA, false); } painel::acorda();
     }
-    fn do_claude(&mut self) { let Some(l) = claude::estado() else { return }; let anima = l.titulo != self.cl.titulo && !self.cl.titulo.is_empty(); self.cl = l; self.aponta(); self.pinta(CLAUDE, anima); }
-    /// Leva o anel do Claude ao estado atual; com as animações do Windows desligadas ele fica parado, e a pessoa pode tirar o pulso ou os dois.
-    fn aponta(&mut self) { let m = self.cl.modo; let anda = !self.sem_ambiente; let efeito = self.cfg.ger[ANEL]; for (m, a) in self.anel.iter_mut().zip([self.cl.anel.unwrap_or(0.0).min(1.0), (anda && efeito < 2 && m == claude::Modo::Trabalha) as u8 as f32, (anda && efeito == 0 && m == claude::Modo::Espera) as u8 as f32, self.cl.semana.unwrap_or(0.0).min(1.0)]) { m.alvo = a; } }
-    /// O anel está girando ou pulsando? No 98 ele anda aos pulos, oito por segundo, e só esses quadros contam.
-    fn gira(&self) -> bool { self.w[CLAUDE].ligado && (self.anel[1].x > 0.01 || self.anel[2].x > 0.01) }
+    fn das_ias(&mut self) { let Some(l) = ia::estado() else { return }; let anima = l.ias.iter().any(|n| self.ias.de(n.qual).is_some_and(|v| !v.estado.is_empty() && acao_ia(v) != acao_ia(n))); self.ias = l; self.aponta(); self.pinta(CLAUDE, anima); }
+    /// Pede uma leitura das IAs já, sem esperar o próximo segundo.
+    fn pede_ias(&self) { if !demo() { let _ = self.iat.send(ia::Pedido::de(&self.cfg)); } }
+    /// Falta entrar no Claude Code para ver o limite?
+    fn entrar(&self) -> bool { self.ias.de(0).is_some_and(|i| i.entrar) }
+    /// Leva os anéis ao estado atual; com as animações do Windows desligadas eles ficam parados, e a pessoa pode tirar o pulso ou os dois.
+    fn aponta(&mut self) {
+        let anda = !self.sem_ambiente; let efeito = self.cfg.ger[ANEL]; let sim = |b: bool| b as u8 as f32;
+        for (k, a) in self.anel.iter_mut().enumerate() { let Some(i) = self.ias.de(k) else { continue }; let v = [i.anel[0].unwrap_or(0.0), sim(anda && efeito < 2 && i.modo == ia::Modo::Trabalha), sim(anda && efeito == 0 && i.modo == ia::Modo::Espera), i.anel[1].unwrap_or(0.0), sim(i.alerta[0]), sim(i.alerta[1])]; for (m, v) in a.iter_mut().zip(v) { m.alvo = v; } }
+    }
+    /// Algum anel está girando ou pulsando? No 98 ele anda aos pulos, oito por segundo, e só esses quadros contam.
+    fn gira(&self) -> bool { self.w[CLAUDE].ligado && self.anel.iter().any(|a| a[1].x > 0.01 || a[2].x > 0.01) }
     fn passo98(&self) -> u32 { (self.tempo() * 8.0) as u32 }
 
     /// Se janelas cobrem todos os widgets, para tudo: captura, desenho e bolhas.
@@ -242,7 +249,7 @@ impl App {
     fn tempo(&self) -> f32 { #[cfg(feature = "filme")] if let Some(f) = &self.filme { return f.t; } self.ini.elapsed().as_secs_f32() }
     fn animando(&self) -> bool {
         let p = |m: &Mola| !m.parada();
-        self.arrasto.is_some() || p(&self.tema) || p(&self.retro) || p(&self.uniao) || p(&self.luz.0) || p(&self.luz.1) || p(&self.fosco) || p(&self.sdf_mix) || self.est.iter().any(p) || self.w[CLAUDE].ligado && self.anel.iter().any(p)
+        self.arrasto.is_some() || p(&self.tema) || p(&self.retro) || p(&self.uniao) || p(&self.luz.0) || p(&self.luz.1) || p(&self.fosco) || p(&self.sdf_mix) || self.est.iter().any(p) || self.w[CLAUDE].ligado && self.anel.iter().flatten().any(p)
             || self.w.iter().any(|w| p(&w.x) || p(&w.y) || p(&w.escala) || p(&w.opac) || p(&w.foco) || p(&w.lx) || p(&w.ly) || p(&w.mistura) || p(&w.ex) || p(&w.ey) || p(&w.z))
     }
     fn passo(&mut self) {
@@ -253,7 +260,7 @@ impl App {
             let (vx, vy) = (a.vx.abs() / 7000.0, a.vy.abs() / 7000.0); let w = &mut self.w[a.i];
             w.ex.alvo = (1.0 + vx.min(0.16) - vy.min(0.16) * 0.6).max(0.8); w.ey.alvo = (1.0 + vy.min(0.16) - vx.min(0.16) * 0.6).max(0.8);
         }
-        for m in [&mut self.tema, &mut self.retro, &mut self.uniao, &mut self.luz.0, &mut self.luz.1, &mut self.fosco, &mut self.sdf_mix].into_iter().chain(&mut self.est).chain(&mut self.anel) { m.passo(dt); }
+        for m in [&mut self.tema, &mut self.retro, &mut self.uniao, &mut self.luz.0, &mut self.luz.1, &mut self.fosco, &mut self.sdf_mix].into_iter().chain(&mut self.est).chain(self.anel.iter_mut().flatten()) { m.passo(dt); }
         for w in &mut self.w { for m in [&mut w.x, &mut w.y, &mut w.escala, &mut w.opac, &mut w.foco, &mut w.lx, &mut w.ly, &mut w.mistura, &mut w.ex, &mut w.ey, &mut w.z] { m.passo(dt); } }
         if self.ambiente() {
             let cx: Vec<_> = self.w.iter().enumerate().filter(|(_, w)| w.ligado).map(|(i, w)| { let m = self.meia(i); (w.x.x, w.y.x, if i == RELOGIO && self.cfg.disco() { m.0 * 0.8 } else { m.0 }, m.1, w.z.x) }).collect();
@@ -262,10 +269,13 @@ impl App {
         self.bolhas.passo(dt);
     }
 
-    /// O anel do Claude do jeito que o shader espera: centro e tamanho contados do meio do widget.
-    fn do_anel(&self) -> [[f32; 4]; 3] {
-        let c = &self.cfg; let (l, a) = tam(CLAUDE, c); let k = folga(c); let [x, y, r, h] = anel_claude(c); let v = |i: usize| self.anel[i].x.clamp(0.0, 1.0); let (mx, my) = (l / 2.0, a / 2.0);
-        [[(x / mx - 1.0) * k, (y / my - 1.0) * k, mx / k, my / k], [v(0), v(1), v(2), r], [h, if self.w[CLAUDE].opac.x > 0.01 { CLAUDE as f32 } else { -1.0 }, (self.passo98() % 16) as f32, if self.cl.semana.is_some() { v(3) } else { -1.0 }]]
+    /// Os anéis do jeito que o shader espera: centro e tamanho contados do meio do widget.
+    fn dos_aneis(&self) -> [[f32; 4]; 8] {
+        let c = &self.cfg; let (l, a) = tam(CLAUDE, c); let k = folga(c); let (mx, my) = (l / 2.0, a / 2.0); let mut s = [[0.0; 4]; 8]; let onde = aneis(c);
+        for n in 0..NANEL {
+            let v = |i: usize| self.anel[n][i].x.clamp(0.0, 1.0); s[n * 4 + 2][1] = -1.0; let Some([x, y, r, h]) = onde[n].filter(|_| self.w[CLAUDE].opac.x > 0.01) else { continue };
+            s[n * 4] = [(x / mx - 1.0) * k, (y / my - 1.0) * k, mx / k, my / k]; s[n * 4 + 1] = [v(0), v(1), v(2), r]; s[n * 4 + 2] = [h, CLAUDE as f32, (self.passo98() % 16) as f32, if self.ias.de(n).is_some_and(|i| i.anel[1].is_some()) { v(3) } else { -1.0 }]; s[n * 4 + 3] = [v(4), v(5), 0.0, 0.0];
+        } s
     }
     fn desenha(&mut self, sinc: bool) {
         self.sujo = false;
@@ -273,7 +283,7 @@ impl App {
         let t = self.tema.x.clamp(0.0, 1.0); let g: [f32; 8] = std::array::from_fn(|i| self.est[i].x.clamp(0.0, 1.0)); let digitos = (1.0 - g[5]) * (1.0 - g[6]);
         let mut c = Cena { tela: [self.gpu.w as f32, self.gpu.h as f32, self.tempo() % 3600.0, t], geral: [N as f32, 0.0, self.uniao.x.max(0.0), 0.0],      // o que depende da escala é preenchido por região
             luz: [self.luz.0.x, self.luz.1.x, 1.0, self.fosco.x], extra: [self.amostras, g[0], g[1], g[2]], forma: [g[5], g[6], g[3], g[4]],
-            retro: [self.retro.x.clamp(0.0, 1.0), 2.0, self.cfg.w98() as u8 as f32, !self.retro.parada() as u8 as f32], anel: self.do_anel(), w: [[0.0; 4]; MAX_W * 4], b: [[0.0; 4]; gpu::MAX_B] };
+            retro: [self.retro.x.clamp(0.0, 1.0), 2.0, self.cfg.w98() as u8 as f32, !self.retro.parada() as u8 as f32], anel: self.dos_aneis(), w: [[0.0; 4]; MAX_W * 4], b: [[0.0; 4]; gpu::MAX_B] };
         let mut regs: Vec<RECT> = vec![];
         for i in 0..N {
             let w = &self.w[i]; let (e, pronto) = (w.z.x, w.z.alvo); let (mut hx, mut hy) = (w.lx.x * e / 2.0, w.ly.x * e / 2.0); let (mut sx, mut sy) = (w.escala.x * w.ex.x, w.escala.x * w.ey.x); let (mut x, mut y) = (w.x.x, w.y.x);
@@ -324,8 +334,8 @@ impl App {
     }
     /// Única porta de entrada das preferências: compara com o que está valendo e só refaz o que mudou.
     fn muda(&mut self, mut novo: Config, grava: bool) {
-        novo.pos = self.cfg.pos; novo.escala = self.cfg.escala; let bordas: [_; N] = std::array::from_fn(|i| self.encostado(i)); let v = std::mem::replace(&mut self.cfg, novo); let c = self.cfg.clone();
-        let formou: [bool; N] = std::array::from_fn(|i| v.tema == c.tema && v.quadrado(i) != c.quadrado(i)); let cresce = v.tamanho != c.tamanho || formou.contains(&true); let (outro, novas) = if cresce { self.afere() } else { ([false; N], false) };
+        novo.pos = self.cfg.pos; novo.escala = self.cfg.escala; novo.altura = self.cfg.altura; let bordas: [_; N] = std::array::from_fn(|i| self.encostado(i)); let v = std::mem::replace(&mut self.cfg, novo); let c = self.cfg.clone();
+        let formou: [bool; N] = std::array::from_fn(|i| v.tema == c.tema && v.quadrado(i) != c.quadrado(i)); let (a0, a1) = (tam(CLAUDE, &v).1, tam(CLAUDE, &c).1); let alonga = !formou[CLAUDE] && a0 != a1; let cresce = v.tamanho != c.tamanho || formou.contains(&true) || alonga; let (outro, novas) = if cresce { self.afere() } else { ([false; N], false) };
         let novos: [bool; N] = std::array::from_fn(|i| c.aparece(i) && !self.w[i].ligado);
         self.mira();
         let troca = v.tema != c.tema; if troca { retro::solta(); if c.w98() { self.bolhas.v.clear(); self.uniao.fixa(0.0); } }
@@ -333,9 +343,10 @@ impl App {
         let recuo = folga(&v) != folga(&c);       // segue a barra de cantos direto: com transição, o texto apareceria dobrado
         for i in 0..N {
             let forma = tam(i, &v) != tam(i, &c) || outro[i];
-            if formou[i] { self.encosta(i, bordas[i]); }
+            if i == CLAUDE && alonga && bordas[i].1 == 0 { self.casa[i].1 += (a1 - a0) / 2.0 * self.w[i].z.alvo; }      // uma IA a mais ou a menos: o topo fica onde está
+            if formou[i] || i == CLAUDE && alonga { self.encosta(i, bordas[i]); }
             if forma { self.limpa(i); self.prende(i); self.janela_no_lugar(i); }
-            let estilo = match i { RELOGIO => v.e(ROSTO) != c.e(ROSTO) || v.ger[DOZE] != c.ger[DOZE] || v.ger[TRACO] != c.ger[TRACO] || v.ger[DATA] != c.ger[DATA], MUSICA => v.e(PLAYER) != c.e(PLAYER), SISTEMA => v.ger[PROC..=GRAUS] != c.ger[PROC..=GRAUS] || v.discos != c.discos, _ => false };
+            let estilo = match i { RELOGIO => v.e(ROSTO) != c.e(ROSTO) || v.ger[DOZE] != c.ger[DOZE] || v.ger[TRACO] != c.ger[TRACO] || v.ger[DATA] != c.ger[DATA], MUSICA => v.e(PLAYER) != c.e(PLAYER), SISTEMA => v.ger[PROC..=GRAUS] != c.ger[PROC..=GRAUS] || v.discos != c.discos, CLAUDE => v.ger[IA..IA + ia::NIA] != c.ger[IA..IA + ia::NIA], _ => false };
             if geral || forma || estilo { self.pinta(i, true); if troca && v.w98() != c.w98() { self.w[i].mistura.fixa(1.0); } } else if recuo || novas { self.pinta(i, false); }
             if forma || v.e(CANTOS) != c.e(CANTOS) || troca || estilo { self.recorta(i); }
             self.liga(i, c.aparece(i));
@@ -344,7 +355,7 @@ impl App {
         if cresce || novos.contains(&true) { self.arruma(); for i in 0..N { if novos[i] { let w = &mut self.w[i]; w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } }      // quem aparece já nasce no lugar
         if self.precisa_fundo() && !self.ocultos { let _ = self.fundo.retoma(); }
         if troca { novidades::veste(); for i in 0..N { if self.w[i].ligado { let (x, y) = (self.w[i].x.x, self.w[i].y.x); self.jorro(x, y, 3); } } }
-        if v.ger[ANEL] != c.ger[ANEL] { self.aponta(); }
+        if v.ger[ANEL] != c.ger[ANEL] { self.aponta(); } if v.ger[IA..=FOCO] != c.ger[IA..=FOCO] { self.pede_ias(); }
         if v.discos != c.discos || v.ger[PROC..=GRAUS] != c.ger[PROC..=GRAUS] { self.mede(false); }
         self.sujo = true; if grava { self.guarda(); } painel::atualiza(&self.cfg);
         if v != self.cfg { self.ve_se_aparece(); }
@@ -366,7 +377,7 @@ impl App {
         let (x, y) = self.casa[i]; let (x0, x1, y0, y1) = self.limites(i, x, y); let em = |l: i8, v: f32, a: f32, b: f32| match l { -1 => a, 1 => b, _ => v }; self.casa[i] = (em(a, x, x0, x1), em(b, y, y0, y1));
     }
     fn prende(&mut self, i: usize) { let (x, y) = (self.w[i].x.alvo, self.w[i].y.alvo); let (x0, x1, y0, y1) = self.limites(i, x, y); self.w[i].x.alvo = x.clamp(x0, x1); self.w[i].y.alvo = y.clamp(y0, y1); }
-    fn guarda(&mut self) { for i in 0..N { self.cfg.pos[i] = Some((self.w[i].x.alvo + self.org.0 as f32, self.w[i].y.alvo + self.org.1 as f32)); self.cfg.escala[i] = self.w[i].z.alvo; } if !self.mudo { self.cfg.grava(); } }
+    fn guarda(&mut self) { for i in 0..N { self.cfg.pos[i] = Some((self.w[i].x.alvo + self.org.0 as f32, self.w[i].y.alvo + self.org.1 as f32)); self.cfg.escala[i] = self.w[i].z.alvo; self.cfg.altura[i] = tam(i, &self.cfg).1; } if !self.mudo { self.cfg.grava(); } }
 
     /// O botão debaixo do mouse, com (dx, dy) contados do centro do widget.
     fn botao(&self, i: usize, dx: f32, dy: f32) -> Option<Acao> { let t = tam(i, &self.cfg); let k = self.w[i].z.alvo * folga(&self.cfg); acao(i, &self.cfg, dx / k + t.0 / 2.0, dy / k + t.1 / 2.0) }
@@ -387,7 +398,7 @@ impl App {
                 return;
             }
             // sem login não há limite para mostrar: o anel vira o botão que abre o do Claude Code
-            if i == CLAUDE && self.cl.entrar { let (t, k, [x, y, r, _]) = (tam(i, &self.cfg), self.w[i].z.alvo * folga(&self.cfg), anel_claude(&self.cfg)); if (a.dx / k + t.0 / 2.0 - x).hypot(a.dy / k + t.1 / 2.0 - y) < r + 6.0 { claude::entra(); } }
+            if i == CLAUDE && self.entrar() { let (t, k) = (tam(i, &self.cfg), self.w[i].z.alvo * folga(&self.cfg)); if let Some([x, y, r, _]) = aneis(&self.cfg)[0] { if (a.dx / k + t.0 / 2.0 - x).hypot(a.dy / k + t.1 / 2.0 - y) < r + 6.0 { claude::entra(); } } }
             self.jorro(self.w[i].x.x + a.dx, self.w[i].y.x + a.dy, 6); return;
         }
         let (px, py) = (self.w[i].x.x + projeta(a.vx), self.w[i].y.x + projeta(a.vy)); if self.zoom(i, px, py) { self.texturas(); self.refaz(i); }      // arremessado para um monitor com outro zoom
@@ -401,7 +412,7 @@ impl App {
             for c in [oy, oy - ohy + hy, oy + ohy - hy, oy + ohy + g + hy, oy - ohy - g - hy] { if (c - py).abs() < by.0 { by = ((c - py).abs(), c); } }
         }
         let w = &mut self.w[i]; w.x.alvo = bx.1; w.y.alvo = by.1; w.x.v = a.vx; w.y.v = a.vy;
-        self.janela_no_lugar(i); self.assenta(std::array::from_fn(|i| self.w[i].z.alvo)); self.guarda();
+        self.janela_no_lugar(i); self.assenta(std::array::from_fn(|i| self.w[i].z.alvo), std::array::from_fn(|i| tam(i, &self.cfg).1)); self.guarda();
     }
 }
 
@@ -419,10 +430,11 @@ fn menu(i: Option<usize>) { unsafe {
         for d in l { let on = c.discos >> (d - b'A') & 1 == 1; let _ = AppendMenuW(s, MF_STRING | if on { MF_CHECKED } else { MF_UNCHECKED }, 100 + (d - b'A') as usize, &HSTRING::from(format!("Disco {}:", d as char))); }
         pop(w!("O que mostrar"), s);
     }
-    if i == Some(CLAUDE) { let _ = AppendMenuW(m, MF_STRING, 72, if app().is_some_and(|a| a.cl.entrar) { w!("Entrar no Claude para ver o limite...") } else { w!("Atualizar o limite agora") }); }
-    if i == Some(CLAUDE) { pop(w!("Efeito do anel"), sub(&(0..3).map(|k| (25 + k, ["Girar e pulsar", "Só girar", "Parado"][k], c.ger[ANEL] as usize == k)).collect::<Vec<_>>())); }
+    if i == Some(CLAUDE) { let _ = AppendMenuW(m, MF_STRING, 72, if app().is_some_and(|a| a.entrar()) { w!("Entrar no Claude para ver o limite...") } else { w!("Atualizar os limites agora") }); }
+    if i == Some(CLAUDE) { let s = sub(&(0..ia::NIA).map(|k| (30 + IA + k, ia::NOMES_IA[k], c.ger[IA + k] == 1)).collect::<Vec<_>>()); let _ = AppendMenuW(s, MF_SEPARATOR, 0, None); for (k, n) in ["Semana no anel de fora", "5 horas no anel de fora"].into_iter().enumerate() { let _ = AppendMenuW(s, MF_STRING | if c.ger[FOCO] as usize == k { MF_CHECKED } else { MF_UNCHECKED }, 28 + k, &HSTRING::from(n)); } pop(w!("O que mostrar"), s); }
+    if i == Some(CLAUDE) { pop(w!("Efeito dos anéis"), sub(&(0..3).map(|k| (25 + k, ["Girar e pulsar", "Só girar", "Parado"][k], c.ger[ANEL] as usize == k)).collect::<Vec<_>>())); }
     if let Some(i) = i { pop(w!("Formato"), sub(&[(23, "Largo (2×1)", !c.quadrado(i)), (24, "Quadrado (1×1)", c.quadrado(i))])); }
-    if let Some(i) = i { pop(w!("Tamanho"), sub(&(0..3).map(|k| (20 + k, NOMES_TAMANHO[k], c.tamanho[i] as usize == k)).collect::<Vec<_>>())); let _ = AppendMenuW(m, MF_STRING, 60 + i, &HSTRING::from(format!("Esconder {}", NOMES[i].to_lowercase()))); }
+    if let Some(i) = i { pop(w!("Tamanho"), sub(&(0..3).map(|k| (20 + k, NOMES_TAMANHO[k], c.tamanho[i] as usize == k)).collect::<Vec<_>>())); let _ = AppendMenuW(m, MF_STRING, 60 + i, &HSTRING::from(format!("Esconder {}", NOMES[i].to_lowercase().replace(" ia", " IA")))); }
     let _ = AppendMenuW(m, MF_STRING, 71, if some { w!("Mostrar widgets") } else { w!("Esconder todos") });
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
     let nova = app().and_then(|a| a.nova.clone()); let _ = AppendMenuW(m, MF_STRING, 80, &HSTRING::from(nova.map_or("Verificar atualização...".into(), |n| format!("Atualizar para o Gota {}...", n.versao))));
@@ -441,12 +453,13 @@ fn menu(i: Option<usize>) { unsafe {
         20..=22 => if let Some(i) = i { n.tamanho[i] = (id - 20) as u8; },
         23..=24 => if let Some(i) = i { n.formata(i, id == 24); },
         25..=27 => n.ger[ANEL] = (id - 25) as u8,
-        30..=39 => n.ger[id - 30] = 1 - n.ger[id - 30],
+        28..=29 => n.ger[FOCO] = (id - 28) as u8,
+        30..=49 if id - 30 < NG => n.ger[id - 30] = 1 - n.ger[id - 30],
         100..=125 => n.troca_disco((id - 100) as u8),
         50..=59 => if some { n.ger[ESCONDIDO] = 0; n.ligado = std::array::from_fn(|k| k == id - 50); } else { n.ligado[id - 50] = !n.ligado[id - 50]; },
         60..=69 => n.ligado[id - 60] = false,
         71 => n.ger[ESCONDIDO] = 1 - n.ger[ESCONDIDO],
-        72 => { if a.cl.entrar { claude::entra(); } else { claude::refresca(); } return; }
+        72 => { if a.entrar() { claude::entra(); } else { ia::refresca(); } return; }
         80 => { a.verifica(); return; }
         83 => { novidades::relata(a.cfg.tema); return; }
         82 => { novidades::mostra_aviso(novidades::log(None), a.mudo); return; }
@@ -559,7 +572,7 @@ unsafe extern "system" fn proc_msg(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
         musica::WM_MUSICA => { a.pinta(MUSICA, true); LRESULT(0) }
         WM_OLA => { let _ = painel::abre(a.cfg.clone(), inicia_com_windows(None), false); LRESULT(0) }      // abriram o Gota de novo
         sensores::WM_SIS => { a.leitura(); LRESULT(0) }
-        claude::WM_CLAUDE => { a.do_claude(); LRESULT(0) }
+        ia::WM_IA => { a.das_ias(); LRESULT(0) }
         novidades::WM_NOVA => { a.novidade(wp.0 == 1); LRESULT(0) }
         WM_REVE => { a.encaixa(); a.ve_se_aparece(); LRESULT(0) }
         WM_BANDEJA => { match l.0 as u32 { WM_RBUTTONUP => menu(None), WM_LBUTTONUP => { let _ = painel::abre(a.cfg.clone(), inicia_com_windows(None), false); } _ => {} } LRESULT(0) }
@@ -601,7 +614,7 @@ fn main() -> Result<()> { unsafe {
     let args: Vec<String> = std::env::args().collect(); let arg = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
     let foto = arg("--foto"); #[cfg(feature = "filme")] let foto = foto.or(arg("--filme"));
     if args.iter().any(|a| a == "--sensores") { sensores::mostra(); return Ok(()); }
-    if args.iter().any(|a| a == "--claude") { claude::mostra(); return Ok(()); }
+    if args.iter().any(|a| a == "--ia") { ia::mostra(args.iter().any(|a| a == "--curta")); return Ok(()); }
     if let Some(p) = arg("--fotos-instalador") { instalador::fotos(&p); novidades::fotos(&p); return Ok(()); }
     if args.iter().any(|a| a == "--instalar-silencioso" || a == "--desinstalar-silencioso") {
         let r = if args.iter().any(|a| a == "--instalar-silencioso") { instalador::instala(&instalador::Escolhas { tema: tema_de(&arg("--tema").unwrap_or_default()), auto: args.iter().any(|a| a == "--auto"), mesa: args.iter().any(|a| a == "--mesa") }) } else { instalador::desinstala() };
@@ -640,12 +653,15 @@ fn main() -> Result<()> { unsafe {
         if y - t(i).1 * e < ay + 20.0 * e { y = ay + aa - 40.0 * e; col -= (t(1).0 + 20.0) * e; }       // tela baixa para o zoom: outra coluna
         y -= t(i).1 * e / 2.0; padrao[i] = (col, y); y -= (t(i).1 / 2.0 + 20.0) * e;
     }
-    let ps: [(f32, f32); N] = std::array::from_fn(|i| cfg.pos[i].map(|(x, y)| (x - r.left as f32, y - r.top as f32)).filter(|p| p.0 > 0.0 && p.1 > 0.0 && p.0 < (r.right - r.left) as f32 && p.1 < (r.bottom - r.top) as f32).unwrap_or(padrao[i]));
+    let mut ps: [(f32, f32); N] = std::array::from_fn(|i| cfg.pos[i].map(|(x, y)| (x - r.left as f32, y - r.top as f32)).filter(|p| p.0 > 0.0 && p.1 > 0.0 && p.0 < (r.right - r.left) as f32 && p.1 < (r.bottom - r.top) as f32).unwrap_or(padrao[i]));
     let zs: [f32; N] = std::array::from_fn(|i| escala(&cfg, i, &tela::em(ps[i].0 as i32 + r.left, ps[i].1 as i32 + r.top))); let e = maior_escala(&cfg);
     // até a 1.5 a escala não era gravada: valia o zoom do monitor principal para todos
     let antes: [f32; N] = std::array::from_fn(|i| if cfg.pos[i].is_none() { zs[i] } else if cfg.escala[i] > 0.0 { cfg.escala[i] } else { GetDpiForSystem() as f32 / 96.0 * TAMANHOS[cfg.tamanho[i] as usize] }); let mudou = (0..N).any(|i| cfg.pos[i].is_none() || (antes[i] - zs[i]).abs() > 0.005); 
     // com um monitor desligado, o widget dele aparece noutro lugar, mas a posição gravada fica para quando ele voltar
     let anota = (0..N).all(|i| cfg.pos[i].is_some_and(|p| (p.0 - r.left as f32, p.1 - r.top as f32) == ps[i])) && (mudou || cfg.escala.contains(&0.0));
+    // desta versão para trás o widget das IAs era mais baixo e a altura não era gravada: ele cresce para baixo, e os vizinhos abrem espaço
+    let alturas: [f32; N] = std::array::from_fn(|i| if cfg.pos[i].is_none() { t(i).1 } else if cfg.altura[i] > 0.0 { cfg.altura[i] } else if i == CLAUDE && !cfg.quadrado(i) { if cfg.w98() { 166.0 } else { 168.0 } } else { t(i).1 });
+    let cresceu = (0..N).any(|i| (alturas[i] - t(i).1).abs() > 0.6); let anota = anota || cresceu && (0..N).all(|i| cfg.pos[i].is_some_and(|p| (p.0 - r.left as f32, p.1 - r.top as f32) == ps[i])); let mudou = mudou || cresceu; for i in 0..N { ps[i].1 += (t(i).1 - alturas[i]) * zs[i] / 2.0; }
     let mesa = fundo::mesa().unwrap_or_default();
     // a camada de vidro: cobre a área de trabalho, mas o mouse passa direto por ela
     let camada = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("GotaMsg"), w!("Gota camada"), WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(inst), None)?;
@@ -666,13 +682,13 @@ fn main() -> Result<()> { unsafe {
     let mus = if demo() { *musica::ESTADO.lock().unwrap() = Some(musica_demo()); std::sync::mpsc::channel().0 } else { musica::inicia(msg) }; let (t, velho) = (cfg.vista() as u8 as f32, cfg.w98() as u8 as f32);
     let a = Box::leak(Box::new(App { camada, mesa, #[cfg(feature = "filme")] filme: filme::novo(&args), gpu, fundo, w: ws, bolhas: Bolhas::nova(GetTickCount()), e, org: (r.left, r.top), casa: ps, juntos: [[false; N]; N], tema: Mola::nova(t, 0.55, 1.0), retro: Mola::nova(velho, 0.45, 1.0), uniao: Mola::nova(0.0, 0.55, 0.9),
         luz: (Mola::nova(-0.55, 0.5, 1.0), Mola::nova(-0.83, 0.5, 1.0)), fosco: Mola::nova(cfg.f(DESFOQUE), 0.3, 1.0), est: [Mola::nova(0.0, 0.3, 1.0); 8], sdf_mix: Mola::nova(1.0, 0.7, 1.0), arrasto: None, sobre: None, ocultos: false,
-        ini: Instant::now(), ult: Instant::now(), minuto: agora().wMinute, dia: agora().wDay, sis: if demo() { sis_demo() } else { Sis::default() }, sens: sensores::inicia(msg), mus, cl: if demo() { claude::demo() } else { claude::Leitura::default() }, clt: claude::inicia(msg), anel: [Mola::nova(0.0, 0.7, 1.0), Mola::nova(0.0, 0.5, 1.0), Mola::nova(0.0, 0.5, 1.0), Mola::nova(0.0, 0.7, 1.0)], volta: 0, msg, taskbar: RegisterWindowMessageW(w!("TaskbarCreated")), sujo: true, tiques: 0, sempre: std::env::var_os("GOTA_SEMPRE").is_some() || arg("--foto").is_some(), nova: None, busca: Instant::now() + std::time::Duration::from_secs(if std::env::var_os("GOTA_ORIGEM").is_some() { 2 } else { 25 }), mudo: foto.is_some(), fixo: false, log: std::env::var_os("GOTA_LOG").is_some(), conta: (0, 0),
+        ini: Instant::now(), ult: Instant::now(), minuto: agora().wMinute, dia: agora().wDay, sis: if demo() { sis_demo() } else { Sis::default() }, sens: sensores::inicia(msg), mus, ias: if demo() { ia::demo() } else { ia::Leitura::default() }, iat: ia::inicia(msg), anel: [[0.7, 0.5, 0.5, 0.7, 0.4, 0.4].map(|r| Mola::nova(0.0, r, 1.0)); NANEL], volta: 0, msg, taskbar: RegisterWindowMessageW(w!("TaskbarCreated")), sujo: true, tiques: 0, sempre: std::env::var_os("GOTA_SEMPRE").is_some() || arg("--foto").is_some(), nova: None, busca: Instant::now() + std::time::Duration::from_secs(if std::env::var_os("GOTA_ORIGEM").is_some() { 2 } else { 25 }), mudo: foto.is_some(), fixo: false, log: std::env::var_os("GOTA_LOG").is_some(), conta: (0, 0),
         calmo: PASSO_CALMO, amostras: 12.0, lentos: 0, sem_ambiente: false, na_bateria: false, andava: false, cfg }));
     APP = a; let a = app().unwrap(); a.mira(); for m in &mut a.est { m.fixa(m.alvo); }
     a.mede(false); a.hora(false);
     for i in 0..N { a.pinta(i, false); a.recorta(i); if a.w[i].ligado && foto.is_none() { let _ = ShowWindow(a.w[i].hwnd, SW_SHOWNOACTIVATE); }  }
-    a.assenta(antes); if mudou { a.arruma(); for w in &mut a.w { w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } if anota && foto.is_none() { a.guarda(); }      // o zoom mudou desde a última vez
-    a.energia(); if demo() { for m in &mut a.anel { m.fixa(m.alvo); } } if foto.is_none() { novidades::faxina(); if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--atualizado=")) { novidades::mostra_aviso(novidades::log(Some(v)), false); } }
+    a.assenta(antes, alturas); if mudou { a.arruma(); for w in &mut a.w { w.x.fixa(w.x.alvo); w.y.fixa(w.y.alvo); } } if anota && foto.is_none() { a.guarda(); }      // o zoom mudou desde a última vez
+    a.energia(); if demo() { for m in a.anel.iter_mut().flatten() { m.fixa(m.alvo); } } if foto.is_none() { novidades::faxina(); if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--atualizado=")) { novidades::mostra_aviso(novidades::log(Some(v)), false); } }
     if foto.is_none() { let _ = ShowWindow(camada, SW_SHOWNOACTIVATE); } a.encaixa();
     let mut nid = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: msg, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_BANDEJA, hIcon: icone(), ..Default::default() };
     for (d, s) in nid.szTip.iter_mut().zip("Gota".encode_utf16()) { *d = s; }
@@ -718,7 +734,7 @@ fn main() -> Result<()> { unsafe {
                 SendMessageW(a.w[i].hwnd, WM_LBUTTONUP, None, None);
             }
             else { let mut c = a.cfg.clone(); c.aplica(&s.replace(';', "\n")); a.muda(c, false); }
-            println!("[{s}] painel={:?} claude={:?} anel={:?} centros={:?} {}", painel::lugar(), a.cl.titulo, a.cl.centro, a.w.iter().map(|w| (w.ligado, (w.x.x + a.org.0 as f32) as i32, (w.y.x + a.org.1 as f32) as i32)).collect::<Vec<_>>(), a.cfg.texto().replace('\n', " "));
+            println!("[{s}] painel={:?} ias={:?} centros={:?} {}", painel::lugar(), a.ias.ias.iter().map(|i| (i.qual, i.estado.as_str(), i.centro.as_str())).collect::<Vec<_>>(), a.w.iter().map(|w| (w.ligado, (w.x.x + a.org.0 as f32) as i32, (w.y.x + a.org.1 as f32) as i32)).collect::<Vec<_>>(), a.cfg.texto().replace('\n', " "));
         }
         let anda = quadro(a);
         let resta = 1000u32.saturating_sub(prox.elapsed().as_millis() as u32).max(1);

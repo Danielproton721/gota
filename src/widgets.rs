@@ -1,5 +1,5 @@
 //! O que cada widget mostra. Unidades lógicas; a escala fica por conta do Pincel.
-use crate::claude::Leitura;
+use crate::ia::{self, Ia, Leitura, Modo, CODEX, DEEPSEEK, NIA, NOMES_IA};
 use crate::config::*;
 use crate::musica::{Tocando, CAPA};
 use crate::pincel::{rgb, Cor, Lado::*, Peso::{self, *}, Pincel};
@@ -11,15 +11,15 @@ pub const CALENDARIO: usize = 1;
 pub const SISTEMA: usize = 2;
 pub const MUSICA: usize = 3;
 pub const CLAUDE: usize = 4;
-pub const NOMES: [&str; N] = ["Relógio", "Calendário", "Desempenho", "Música", "Claude"];
+pub const NOMES: [&str; N] = ["Relógio", "Calendário", "Desempenho", "Música", "Limites de IA"];
 /// Espaço reservado para cada um: o maior tamanho entre os estilos.
-pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 188.0), (380.0, 342.0), (380.0, 350.0), (380.0, 180.0)];
+pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 188.0), (380.0, 342.0), (380.0, 350.0), (380.0, 358.0)];
 /// Lado do 1×1: dois deles, com o vão de 20 no meio, dão a largura de um 2×1.
 pub const LADO: f32 = 180.0;
 const TAM_RELOGIO: [(f32, f32); 3] = [(520.0, 224.0), (330.0, 156.0), (224.0, 224.0)];
 const TAM_PLAYER: [(f32, f32); 3] = [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)];
 pub const RAIO_DISCO: f32 = 104.0;
-pub fn tam(i: usize, c: &Config) -> (f32, f32) { if i != RELOGIO && c.quadrado(i) { return (LADO, LADO); } if c.w98() { return crate::retro::tam(i, c); } match i { RELOGIO => TAM_RELOGIO[c.e(ROSTO) as usize], MUSICA => TAM_PLAYER[c.e(PLAYER) as usize], SISTEMA => (380.0, altura_sistema(c)), CLAUDE => (380.0, 168.0), _ => MAX[i] } }
+pub fn tam(i: usize, c: &Config) -> (f32, f32) { if i != RELOGIO && c.quadrado(i) { return (LADO, LADO); } if c.w98() { return crate::retro::tam(i, c); } match i { RELOGIO => TAM_RELOGIO[c.e(ROSTO) as usize], MUSICA => TAM_PLAYER[c.e(PLAYER) as usize], SISTEMA => (380.0, altura_sistema(c)), CLAUDE => (380.0, altura_ias(c)), _ => MAX[i] } }
 /// Anterior, tocar/pausar e próxima: centro e raio, em cada estilo de player.
 const BOTOES: [[(f32, f32, f32); 3]; 3] = [[(136.0, 142.0, 20.0), (190.0, 142.0, 24.0), (244.0, 142.0, 20.0)], [(258.0, 44.0, 18.0), (302.0, 44.0, 22.0), (346.0, 44.0, 18.0)], [(66.0, 315.0, 20.0), (124.0, 315.0, 26.0), (182.0, 315.0, 20.0)]];
 const BOTOES_1X1: [(f32, f32, f32); 3] = [(46.0, 148.0, 15.0), (90.0, 148.0, 19.0), (134.0, 148.0, 15.0)];
@@ -201,16 +201,95 @@ pub fn discos(c: &Config) -> impl Iterator<Item = u8> + '_ { (0..26u8).filter(|i
 fn topo_discos(c: &Config) -> f32 { if c.ger[PROC] + c.ger[VIDEO] + c.ger[MEMO] > 0 { 130.0 } else { 14.0 } }
 fn altura_sistema(c: &Config) -> f32 { let n = discos(c).count() as f32; if n > 0.0 { topo_discos(c) + n * LINHA + 4.0 } else if topo_discos(c) > 100.0 { 146.0 } else { 88.0 } }
 
-/// Centro, raio e meia espessura do anel do Claude, que quem desenha é a placa de vídeo (vidro.hlsl).
-pub fn anel_claude(c: &Config) -> [f32; 4] { match (c.w98(), c.quadrado(CLAUDE)) { (true, false) => [62.0, 82.0, 39.0, 6.0], (true, true) => [90.0, 72.0, 31.0, 5.0], (false, false) => [74.0, 84.0, 47.0, 4.2], (false, true) => [90.0, 72.0, 47.0, 4.2] } }
-/// Segunda linha do 1×1: o contexto, ou o que fazer se faltar entrar na conta.
-pub fn resumo_claude(l: &Leitura) -> String { if l.entrar { return "Clique no anel".into(); } match l.linhas.first().and_then(|(_, v)| v.split_once(" – ")) { Some((p, _)) if l.legenda != "contexto" => format!("Contexto {p}"), Some((_, d)) => d.into(), None => String::new() } }
-/// O texto do widget do Claude: o limite de 5 horas dentro do anel e, ao lado, estado, contexto, tokens de hoje e a semana.
-pub fn claude(p: &mut Pincel, l: &Leitura, c: &Config) {
-    let [x, y, ..] = anel_claude(c); p.texto(&l.centro, x, y + if l.entrar { 3.0 } else { 5.0 }, if l.entrar { 15.0 } else { 21.0 }, Semi, Meio, BRANCO, 0.0); p.texto(l.legenda, x, y + 19.0, 11.0, Normal, Meio, SUAVE, 0.0);
-    if c.quadrado(CLAUDE) { p.texto(&l.titulo, 90.0, 145.0, 14.5, Semi, Meio, BRANCO, 156.0); p.texto(&resumo_claude(l), 90.0, 162.0, 12.5, Normal, Meio, SUAVE, 150.0); return; }
-    p.texto(&l.titulo, 142.0, 40.0, 17.0, Semi, Esq, BRANCO, 220.0); p.texto(&l.sub, 142.0, 59.0, 13.0, Normal, Esq, SUAVE, 220.0);
-    for (i, (n, v)) in l.linhas.iter().enumerate() { let y = 84.0 + 20.0 * i as f32; let w = p.texto(v, 360.0, y, 13.0, Semi, Dir, BRANCO, 158.0); p.texto(n, 142.0, y, 13.0, Normal, Esq, SUAVE, 212.0 - w); }
+// ---------- limites de IA ----------
+/// Quem tem anel (0 = Claude, 1 = Codex); a DeepSeek só tem saldo, numa linha.
+pub const NANEL: usize = 2;
+const BLOCO: f32 = 118.0;
+/// Onde começa cada IA no formato largo, e onde o widget termina.
+fn blocos(c: &Config) -> ([Option<f32>; NIA], f32) { let mut y = 43.0; let mut v = [None; NIA]; for k in ia::ias(c) { v[k] = Some(y); y += if k < NANEL { BLOCO + 17.0 } else { 26.0 + 17.0 }; } (v, y) }
+fn altura_ias(c: &Config) -> f32 { if ia::ias(c).count() == 0 { 88.0 } else { blocos(c).1 + 1.0 } }
+/// Centro, raio e meia espessura do anel de cada IA, que quem desenha é a placa de vídeo (vidro.hlsl).
+pub fn aneis(c: &Config) -> [Option<[f32; 4]>; NANEL] {
+    if c.w98() { return crate::retro::aneis(c); } let tem: Vec<usize> = ia::ias(c).filter(|k| *k < NANEL).collect();
+    if c.quadrado(CLAUDE) { let y = if c.ger[ia::DEEPSEEK + IA] == 1 { 62.0 } else { 72.0 }; return std::array::from_fn(|k| tem.iter().position(|t| *t == k).map(|i| if tem.len() == 1 { [90.0, 70.0, 45.0, 5.2] } else { [50.0 + 80.0 * i as f32, y, 29.5, 3.7] })); }
+    let b = blocos(c).0; std::array::from_fn(|k| b[k].map(|y| [60.0, y + 78.0, 35.7, 4.3]))
+}
+/// Os mesmos tons do shader: anel de fora e de dentro, e o âmbar de quem vai acabar antes da hora.
+fn tons(vista: bool) -> [Cor; 2] { if vista { [rgb(0x9be84a, 1.0), rgb(0xd2f4ad, 1.0)] } else { [rgb(0x30d158, 1.0), rgb(0xa2ebb4, 1.0)] } }
+fn ambar(vista: bool) -> Cor { rgb(if vista { 0xffd879 } else { 0xffb340 }, 1.0) }
+
+/// O ícone de cada IA no formato de ícone de app: um quadrado de cantos contínuos com um desenho simples.
+pub fn icone_ia(p: &mut Pincel, k: usize, x: f32, y: f32, l: f32) {
+    let (cx, cy, h) = (x + l / 2.0, y + l / 2.0, l / 2.0); let u = l / 26.0; let (alto, baixo) = [(0xe08a68, 0xcf6a48), (0xffffff, 0xe9e9ec), (0x5b7cff, 0x3f5be8)][k.min(2)]; let (a0, b0) = (rgb(alto, 1.0), rgb(baixo, 1.0));
+    if p.dura { let q = crate::retro::r(p, x, y, l, l); crate::retro::cheio(p, q, baixo); }
+    else { p.forma_cor(cx, cy, h, h, |a, b| { let (m, n) = (a.abs() / h, b.abs() / h); let r = (m.powi(5) + n.powi(5)).powf(0.2); let t = (b / l + 0.5).clamp(0.0, 1.0); ((r - 1.0) * h * 0.92, std::array::from_fn(|i| a0[i] + (b0[i] - a0[i]) * t)) }); }
+    match k {
+        0 => for i in 0..11 { let g = i as f32 / 11.0 * std::f32::consts::TAU + 0.12; let r = [8.2, 7.4, 8.4, 7.7][i % 4] * u; p.risco(cx + g.sin() * 1.6 * u, cy - g.cos() * 1.6 * u, cx + g.sin() * r, cy - g.cos() * r, 0.92 * u, rgb(0xfff6ee, 1.0)); },
+        1 => { let t = rgb(0x17171a, 1.0); p.risco(cx - 6.6 * u, cy - 4.6 * u, cx - 1.8 * u, cy, 1.15 * u, t); p.risco(cx - 1.8 * u, cy, cx - 6.6 * u, cy + 4.6 * u, 1.15 * u, t); p.risco(cx + 1.0 * u, cy + 4.9 * u, cx + 6.8 * u, cy + 4.9 * u, 1.15 * u, t); }
+        _ => {      // uma baleia: corpo, cauda e olho
+            p.forma(cx, cy, 11.0 * u, 11.0 * u, BRANCO, |a, b| { let (a, b) = (a / u, b / u); let elipse = |x: f32, y: f32, rx: f32, ry: f32| ((((a - x) / rx).hypot((b - y) / ry)) - 1.0) * rx.min(ry); let seg = |x0: f32, y0: f32, x1: f32, y1: f32, r: f32| { let (dx, dy) = (x1 - x0, y1 - y0); let t = (((a - x0) * dx + (b - y0) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0); (a - x0 - dx * t).hypot(b - y0 - dy * t) - r };
+                let corpo = elipse(-1.6, 2.0, 7.2, 5.4).max(-elipse(-3.4, -5.6, 7.4, 5.0)); corpo.min(seg(3.2, 2.6, 6.6, -2.2, 1.7)).min(seg(6.6, -2.4, 4.4, -5.6, 1.15)).min(seg(6.6, -2.4, 9.4, -4.6, 1.15)) * u });
+            p.circulo(cx - 4.6 * u, cy + 2.4 * u, 0.95 * u, b0);
+        }
+    }
+}
+/// Etiqueta ao lado do nome. Devolve onde ela termina.
+fn etiqueta(p: &mut Pincel, t: &str, x: f32, y: f32) -> f32 {
+    if t.is_empty() { return x; } let l = p.texto(t, -900.0, y, 11.5, Semi, Esq, BRANCO, 96.0) + 14.0; p.barra(x, y - 13.6, l, 19.0, 6.5, rgb(0xffffff, 0.17)); p.texto(t, x + 7.0, y - 0.1, 11.5, Semi, Esq, rgb(0xffffff, 0.92), 96.0); x + l
+}
+/// A segunda linha do 1×1 com uma IA só: o contexto do Claude, a outra janela do Codex, ou o que fazer se faltar entrar.
+pub fn resumo_ia(i: &Ia) -> String { if i.entrar { return "Clique no anel".into(); } if i.legenda == "contexto" { return i.linhas.first().map_or(String::new(), |l| l.lado.clone()); } let q = if i.qual == 0 { 3 } else { 1 }; i.linhas.iter().find(|l| l.ponto == q).map_or(String::new(), |l| format!("{} {}", l.nome, l.valor)) }
+/// O que vai embaixo de cada anel quando há dois no 1×1: o limite que está apertado, a outra janela, ou o que o número quer dizer.
+pub fn resumo_dois(i: &Ia) -> (String, bool) {
+    if i.entrar { return ("ver limite".into(), false); } let pressa = i.linhas.iter().find(|l| l.alerta); if i.legenda == "contexto" && pressa.is_none() { return ("contexto".into(), false); }
+    if let Some(l) = pressa.or(i.linhas.iter().find(|l| l.ponto == 1)).filter(|l| l.valor != "–") { return (format!("{} {}", if l.nome == "5 horas" { "5 h" } else { l.nome }, l.valor), pressa.is_some()); }
+    (if i.centro == "–" { if i.qual == CODEX { "sem uso" } else { "consultando" } } else if i.centro.is_empty() { "" } else { "resta" }.into(), false)
+}
+/// Estado sem o tempo: "Respondeu há 4 min" e "Respondeu há 5 min" são a mesma coisa.
+pub fn acao_ia(i: &Ia) -> &str { i.estado.split(" há ").next().unwrap_or("") }
+fn no_anel(p: &mut Pincel, i: &Ia, [x, y, r, h]: [f32; 4]) {
+    let dentro = r - 3.0 * h - h * 0.4 * if i.anel[1].is_some() { 1.0 } else { -3.0 }; let corpo = (dentro * 0.70).min(21.0) * if i.entrar || i.centro.len() > 3 { 0.86 } else { 1.0 };
+    if r < 32.0 { p.texto(&i.centro, x, y + corpo * 0.36, corpo, Semi, Meio, BRANCO, 0.0); return; }
+    p.texto(&i.centro, x, y + corpo * 0.16, corpo, Semi, Meio, BRANCO, 0.0); p.texto(i.legenda, x, y + corpo * 0.16 + dentro * 0.43, (dentro * 0.40).clamp(8.8, 11.0), Normal, Meio, SUAVE, 0.0);
+}
+/// O 1×1: com uma IA, o anel grande e o que ela está fazendo; com duas, os anéis lado a lado; o saldo fica embaixo.
+fn ias_1x1(p: &mut Pincel, l: &Leitura, c: &Config) {
+    let com: Vec<(usize, [f32; 4])> = aneis(c).into_iter().enumerate().filter_map(|(k, a)| a.map(|a| (k, a))).collect(); let saldo = c.ger[IA + DEEPSEEK] == 1; let ambar = ambar(c.vista()); let vazia = Ia::default(); let de = |k: usize| l.de(k).unwrap_or(&vazia); let dois = com.len() == 2;
+    for &(k, a) in &com {
+        let i = de(k); no_anel(p, i, a); let x = a[0];
+        if !dois {
+            let (t, s) = if k == 0 { (i.estado.clone(), resumo_ia(i)) } else { (NOMES_IA[k].into(), resumo_ia(i)) }; if saldo { p.texto(&t, x, 140.0, 13.5, Semi, Meio, BRANCO, 156.0); continue; }
+            p.texto(&t, x, 143.0, 14.5, Semi, Meio, BRANCO, 156.0); p.texto(&s, x, 160.0, 12.5, Normal, Meio, SUAVE, 150.0); continue;
+        }
+        let y = a[1] + 53.0; icone_ia(p, k, x - 29.0, y - 11.5, 14.0); p.texto(NOMES_IA[k], x - 11.0, y, 13.0, Semi, Esq, BRANCO, 48.0);
+        let (s, pressa) = resumo_dois(i); p.texto(&s, x, y + 16.0, 11.5, if pressa { Semi } else { Normal }, Meio, if pressa { ambar } else { SUAVE }, 76.0);
+    }
+    if saldo {
+        let i = de(DEEPSEEK); let (t, a) = if i.centro.is_empty() { (i.estado.as_str(), i.alerta[0]) } else { (i.centro.as_str(), i.alerta[0]) }; let cor = if a { ambar } else { BRANCO };
+        if com.is_empty() { icone_ia(p, DEEPSEEK, 68.0, 34.0, 44.0); p.texto(NOMES_IA[DEEPSEEK], 90.0, 104.0, 13.0, Normal, Meio, SUAVE, 0.0); p.texto(if i.centro.is_empty() { &i.estado } else { &i.centro }, 90.0, 130.0, if i.centro.is_empty() { 12.0 } else { 20.0 }, Semi, Meio, cor, 156.0); }
+        else { p.barra(20.0, 144.5, 140.0, 0.8, 0.4, rgb(0xffffff, 0.16)); let w = p.texto(t, -900.0, 0.0, 12.5, Semi, Esq, cor, 118.0); let x = 90.0 - (w + 20.0) / 2.0; icone_ia(p, DEEPSEEK, x, 150.5, 14.0); p.texto(t, x + 20.0, 162.0, 12.5, Semi, Esq, cor, 118.0); }
+    }
+    if com.is_empty() && !saldo { p.texto("Escolha o que", 90.0, 86.0, 14.0, Normal, Meio, SUAVE, 0.0); p.texto("mostrar", 90.0, 104.0, 14.0, Normal, Meio, SUAVE, 0.0); }
+}
+/// O widget largo: para cada IA, ícone, nome, plano e estado; embaixo, os anéis e uma linha por limite.
+pub fn limites(p: &mut Pincel, l: &Leitura, c: &Config) {
+    if c.quadrado(CLAUDE) { return ias_1x1(p, l, c); } let (b, _) = blocos(c); let (tom, ambar) = (tons(c.vista()), ambar(c.vista())); let vazia = Ia::default();
+    p.texto(NOMES[CLAUDE], 20.0, 28.0, 13.0, Semi, Esq, SUAVE, 0.0); if c.ger[IA] == 1 { p.texto(&l.hoje, 360.0, 28.0, 12.5, Normal, Dir, SUAVE, 240.0); }
+    if ia::ias(c).count() == 0 { p.texto("Escolha o que mostrar em Personalizar", 190.0, 58.0, 14.0, Normal, Meio, SUAVE, 340.0); return; } let aneis = aneis(c);
+    for (k, y0) in b.iter().enumerate().filter_map(|(k, y)| y.map(|y| (k, y))) {
+        let i = l.de(k).unwrap_or(&vazia); icone_ia(p, k, 20.0, y0, 26.0); let w = p.texto(NOMES_IA[k], 55.0, y0 + 18.8, 16.5, Semi, Esq, BRANCO, 0.0); let mut x = etiqueta(p, &i.plano, 55.0 + w + 9.0, y0 + 17.6);
+        if k == DEEPSEEK { x += p.texto(&i.centro, x + 9.0, y0 + 18.4, 15.0, Semi, Esq, BRANCO, 0.0) + if i.centro.is_empty() { 0.0 } else { 9.0 }; }
+        let chama = i.modo == Modo::Espera || i.modo == Modo::Trabalha; p.texto(&i.estado, 360.0, y0 + 18.0, 12.5, if chama { Semi } else { Normal }, Dir, if i.qual == DEEPSEEK && i.alerta[0] { ambar } else if chama { BRANCO } else { SUAVE }, 352.0 - x);
+        let Some(a) = aneis.get(k).copied().flatten() else { continue }; no_anel(p, i, a);
+        let n = i.linhas.len() as f32; let passo = if n > 3.0 { 21.5 } else { 24.0 }; let topo = a[1] - passo * (n - 1.0) / 2.0 + 4.6;
+        for (q, r) in i.linhas.iter().enumerate() {
+            let y = topo + passo * q as f32; let fraco = r.ponto > 1; let cor = if fraco { SUAVE } else { BRANCO };
+            if r.ponto < 3 { p.circulo(116.0, y - 4.6, 3.6, if r.ponto == 2 { rgb(0xffffff, 0.30) } else if r.alerta { rgb(if r.ponto == 0 { 0xffb340 } else { 0xffd18a }, 1.0) } else { tom[r.ponto as usize] }); }
+            let w = p.texto(r.nome, 126.0, y, 13.5, if fraco { Normal } else { Semi }, Esq, cor, 0.0); let v = p.texto(&r.valor, 126.0 + w + 6.0, y, 13.5, if fraco { Normal } else { Semi }, Esq, cor, 0.0);
+            let sobra = 360.0 - 126.0 - w - v - 14.0; let (peso, cor) = if r.alerta { (Semi, ambar) } else { (Normal, SUAVE) }; let cabe = p.texto(&r.lado, -900.0, y, 12.0, peso, Esq, cor, 0.0) <= sobra;
+            p.texto(if cabe { &r.lado } else { r.lado.trim_end_matches(" nesse ritmo") }, 360.0, y, 12.0, peso, Dir, cor, sobra);
+        }
+    }
 }
 
 pub fn musica(p: &mut Pincel, t: &Tocando, c: &Config) {
@@ -244,6 +323,10 @@ fn nota(p: &mut Pincel, x: f32, y: f32) {
 mod testes {
     use super::*;
     #[test] fn quadrado_encaixa_no_largo() { let mut c = Config::padrao(); for t in 0..NT as u8 { c.tema = t; for i in CALENDARIO..N { c.formato[i] = 0; assert_eq!(tam(i, &c).0, if i == MUSICA && c.e(PLAYER) == 2 { 248.0 } else { 380.0 }); c.formato[i] = 1; assert_eq!(tam(i, &c), (LADO, LADO)); assert!(MAX[i].0 >= LADO && MAX[i].1 >= LADO); } } assert_eq!(2.0 * LADO + 20.0, 380.0); }
+    #[test] fn limites_cabem() {
+        let mut c = Config::padrao(); for t in 0..NT as u8 { c.tema = t; for q in 0..2 { c.formato[CLAUDE] = q; for m in 0..8u8 { for k in 0..NIA { c.ger[IA + k] = m >> k & 1; } let (l, a) = tam(CLAUDE, &c); assert!(l <= MAX[CLAUDE].0 && a <= MAX[CLAUDE].1, "{t} {q} {m}: {a}");
+            for (k, r) in aneis(&c).iter().enumerate() { assert_eq!(r.is_some(), m >> k & 1 == 1); if let Some([x, y, r, h]) = r { let g = r + h; assert!(x - g >= 8.0 && x + g <= l - 8.0 && y - g >= 8.0 && y + g <= a - 8.0, "{t} {q} {m}"); } } } } }
+    }
     #[test] fn botoes_do_quadrado() {
         let mut c = Config::padrao(); c.formato = [1; N];
         for (x, a) in [(46.0, Acao::Anterior), (90.0, Acao::Toca), (134.0, Acao::Proxima)] { assert!(acao(MUSICA, &c, x, 148.0) == Some(a)); } assert!(acao(MUSICA, &c, 90.0, 60.0).is_none()); assert!(acao(CALENDARIO, &c, 160.0, 35.0).is_none());

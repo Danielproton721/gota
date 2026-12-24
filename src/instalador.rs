@@ -102,6 +102,7 @@ pub fn desinstala() -> Res<()> { unsafe {
     // um exe não apaga a si mesmo enquanto roda, mas pode ser movido: vai para a pasta temporária, que o Windows limpa
     let exe = l.exe();
     if exe.exists() && std::fs::remove_file(&exe).is_err() { std::fs::rename(&exe, std::env::temp_dir().join(format!("gota-removido-{}.tmp", std::process::id()))).map_err(txt("Não deu para remover o Gota"))?; }
+    crate::ia::tira_chave();
     let _ = std::fs::remove_dir(&l.destino);        // só apaga a pasta se estiver vazia
     Ok(())
 } }

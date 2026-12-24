@@ -1,4 +1,4 @@
-//! O widget do Claude: estado, contexto, tokens do dia e limite do plano, lidos dos arquivos que o Claude Code já deixa no PC.
+//! O Claude no widget de limites: estado, contexto, tokens do dia e limite do plano, lidos dos arquivos que o Claude Code já deixa no PC.
 //! Só leitura e só números: o texto das conversas nunca sai da linha em que foi lido, e as credenciais nunca são abertas.
 //! O limite quem consulta é o próprio Claude Code, com o comando oficial `claude -p /usage`, que não gasta tokens.
 use std::collections::HashMap;
@@ -7,24 +7,11 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::ia::{agora, epoca, ha, ordena, por, veste, Ia, Janela, Linha, Modo, DIA};
+use std::sync::Mutex;
+use std::time::SystemTime;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::{SystemInformation::*, Threading::*, Time::*};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
-
-pub const WM_CLAUDE: u32 = WM_APP + 8;
-static ESTADO: Mutex<Option<Leitura>> = Mutex::new(None);
-pub fn estado() -> Option<Leitura> { ESTADO.lock().unwrap().clone() }
-
-#[derive(Clone, Copy, PartialEq, Default, Debug)]
-pub enum Modo { /** Nenhuma sessão aberta. */ #[default] Fora, Parado, Trabalha, /** Precisa da pessoa. */ Espera }
-/// O que aparece no widget, já em texto: se nada mudou, não há por que redesenhar.
-#[derive(Clone, PartialEq, Default, Debug)]
-pub struct Leitura { pub modo: Modo, pub titulo: String, pub sub: String, /** Anel de fora, de 0 a 1: o limite de 5 horas ou, sem ele, o contexto. */ pub anel: Option<f32>, /** Anel de dentro: o limite da semana. */ pub semana: Option<f32>,
-    pub centro: String, pub legenda: &'static str, pub linhas: Vec<(&'static str, String)>, /** Falta entrar no Claude Code para ver o limite: o anel vira botão. */ pub entrar: bool }
-pub fn demo() -> Leitura { Leitura { modo: Modo::Trabalha, titulo: "Rodando um comando".into(), sub: "Opus 5.6 · 2 sessões".into(), anel: Some(0.42), semana: Some(0.61), centro: "42%".into(), legenda: "5 horas",
-    linhas: vec![("Contexto", "38% – 152 de 400 mil".into()), ("Hoje", "1,2 mi de tokens".into()), ("Semana", "61% · renova sexta".into()), ("Renova", "às 13:40".into())], entrar: false } }
 
 /// Onde o Claude Code guarda as coisas dele.
 fn pasta() -> Option<PathBuf> { std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".claude"))) }
@@ -49,7 +36,7 @@ fn fim(j: &[u8], mut i: usize) -> usize {
     j.len()
 }
 /// Passa por cada campo de um objeto, sem entrar nos de dentro.
-fn campos<'a>(j: &'a [u8], mut f: impl FnMut(&'a [u8], &'a [u8])) {
+pub fn campos<'a>(j: &'a [u8], mut f: impl FnMut(&'a [u8], &'a [u8])) {
     let mut i = branco(j, 0); if j.get(i) != Some(&b'{') { return; } i += 1;
     loop {
         i = branco(j, i); if j.get(i) != Some(&b'"') { return; } let k = fim(j, i); let Some(nome) = j.get(i + 1..k.saturating_sub(1)) else { return };
@@ -57,18 +44,17 @@ fn campos<'a>(j: &'a [u8], mut f: impl FnMut(&'a [u8], &'a [u8])) {
         f(nome, &j[i..k]); i = branco(j, k); if j.get(i) != Some(&b',') { return; } i += 1;
     }
 }
-fn itens<'a>(j: &'a [u8], mut f: impl FnMut(&'a [u8])) {
+pub fn itens<'a>(j: &'a [u8], mut f: impl FnMut(&'a [u8])) {
     let mut i = branco(j, 0); if j.get(i) != Some(&b'[') { return; } i += 1;
     loop { i = branco(j, i); let k = fim(j, i); if k <= i { return; } f(&j[i..k]); i = branco(j, k); if j.get(i) != Some(&b',') { return; } i += 1; }
 }
-fn pega<'a>(j: &'a [u8], nome: &str) -> Option<&'a [u8]> { let mut r = None; campos(j, |k, v| if k == nome.as_bytes() { r = Some(v); }); r }
-fn texto(v: &[u8]) -> &str { std::str::from_utf8(v).unwrap_or("").trim_matches('"') }
-fn num(v: &[u8]) -> f64 { texto(v).parse().unwrap_or(0.0) }
-fn conta(j: &[u8], nome: &str) -> u64 { pega(j, nome).map_or(0.0, num).max(0.0) as u64 }
+pub fn pega<'a>(j: &'a [u8], nome: &str) -> Option<&'a [u8]> { let mut r = None; campos(j, |k, v| if k == nome.as_bytes() { r = Some(v); }); r }
+pub fn texto(v: &[u8]) -> &str { std::str::from_utf8(v).unwrap_or("").trim_matches('"') }
+pub fn num(v: &[u8]) -> f64 { texto(v).parse().unwrap_or(0.0) }
+pub fn conta(j: &[u8], nome: &str) -> u64 { pega(j, nome).map_or(0.0, num).max(0.0) as u64 }
 fn marca(v: &[u8]) -> u64 { v.iter().fold(0xcbf29ce484222325, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3)) }
 
 // ---------- relógio ----------
-fn agora() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
 /// No formato dos registros ("2026-12-23T03:00:00"), que se compara como texto.
 fn carimbo(t: &SYSTEMTIME) -> String { format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond) }
 /// Quando o dia de hoje começou aqui, em UTC.
@@ -76,15 +62,6 @@ fn meia_noite() -> String { unsafe {
     let l = GetLocalTime(); let l = SYSTEMTIME { wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0, ..l };
     let mut u = l; let _ = TzSpecificLocalTimeToSystemTime(None, &l, &mut u); carimbo(&u)
 } }
-
-/// Hora local de um "2026-08-04T05:09:59.8+00:00", arredondada para o minuto.
-fn local(iso: &str) -> Option<SYSTEMTIME> { unsafe {
-    let n = |a: usize, b: usize| iso.get(a..b)?.parse::<u16>().ok(); let t = SYSTEMTIME { wYear: n(0, 4)?, wMonth: n(5, 7)?, wDay: n(8, 10)?, wHour: n(11, 13)?, wMinute: n(14, 16)?, wSecond: n(17, 19)?, ..Default::default() };
-    let (mut f, mut u, mut l) = (FILETIME::default(), t, t); SystemTimeToFileTime(&t, &mut f).ok()?; let v = ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) + 300_000_000;
-    FileTimeToSystemTime(&FILETIME { dwLowDateTime: v as u32, dwHighDateTime: (v >> 32) as u32 }, &mut u).ok()?; SystemTimeToTzSpecificLocalTime(None, &u, &mut l).ok()?; Some(l)
-} }
-/// "às 15:45" se for hoje; senão, o dia da semana.
-fn quando(iso: &str) -> Option<String> { let t = local(iso)?; let h = unsafe { GetLocalTime() }; Some(if (t.wDay, t.wMonth) == (h.wDay, h.wMonth) { format!("às {}:{:02}", t.wHour, t.wMinute) } else { crate::widgets::DIAS[t.wDayOfWeek as usize % 7].split('-').next().unwrap_or("").into() }) }
 
 // ---------- limite do plano ----------
 #[derive(Clone, Copy, PartialEq, Default, Debug)]
@@ -135,7 +112,6 @@ fn modelo(n: &str) -> String {
     let mut p = n.strip_prefix("claude-").unwrap_or(n).split(['-', '[']).filter(|s| s.len() < 8 || !s.bytes().all(|b| b.is_ascii_digit())); let nome = crate::widgets::maiuscula(p.next().unwrap_or(""));
     let v: Vec<&str> = p.take_while(|s| s.bytes().all(|b| b.is_ascii_digit())).collect(); if v.is_empty() { nome } else { format!("{nome} {}", v.join(".")) }
 }
-fn ha(ms: u64) -> String { let m = ms / 60_000; if m == 0 { "agora".into() } else if m < 60 { format!("há {m} min") } else if m < 1440 { format!("há {} h", m / 60) } else { format!("há {} d", m / 1440) } }
 
 /// Quantos tokens cabem antes de o Claude Code resumir a conversa (code.claude.com/docs/en/model-config).
 fn janela(m: &str, versao: &str, escolha: Option<u64>) -> u64 {
@@ -219,8 +195,9 @@ fn vivo(pid: u32, inicio: u64) -> bool { unsafe {
 } }
 
 #[derive(Default)]
-struct Leitor { base: PathBuf, regs: HashMap<PathBuf, Registro>, onde: HashMap<String, PathBuf>, hoje: HashMap<u64, u64>, dia: String, vez: u32, limite: Limite, visto: Option<SystemTime>, /** Quando a última consulta terminou e o login mudou, para notar os próximos. */ vista: u64, login: Option<SystemTime>, escolhas: Vec<(String, u64)> }
+pub struct Leitor { base: PathBuf, regs: HashMap<PathBuf, Registro>, onde: HashMap<String, PathBuf>, hoje: HashMap<u64, u64>, dia: String, vez: u32, limite: Limite, visto: Option<SystemTime>, /** Quando a última consulta terminou e o login mudou, para notar os próximos. */ vista: u64, login: Option<SystemTime>, escolhas: Vec<(String, u64)> }
 impl Leitor {
+    pub fn novo() -> Option<Self> { Some(Self { base: pasta()?, ..Default::default() }) }
     /// Procura as conversas mexidas hoje; `onde` guarda o arquivo de cada sessão.
     fn procura(&mut self) {
         let hoje = SystemTime::now() - std::time::Duration::from_secs(86_400); self.onde.clear(); let mut v = vec![];
@@ -259,7 +236,8 @@ impl Leitor {
         let espera = match c.fonte { Fonte::Entrar | Fonte::Sem => if entrou { 0 } else { 360 * MIN }, Fonte::Falhou => 10 * MIN, _ if venceu => MIN, Fonte::Certo if !usando => 30 * MIN, _ => 5 * MIN };
         if idade >= espera { pergunta(); } c.fonte
     }
-    fn le(&mut self) -> Leitura {
+    /// O que mostrar, e os tokens de hoje. `curta` põe a janela de 5 horas no anel de fora.
+    pub fn le(&mut self, curta: bool) -> (Ia, String) {
         let dia = meia_noite(); if dia != self.dia { self.hoje.clear(); self.dia = dia; } let vivas = self.vivas();
         let todos = self.vez % 15 == 0 || vivas.iter().any(|v| !self.onde.contains_key(&v.id)) && self.vez % 3 == 0; if todos { self.procura(); self.ajustes(); } self.vez = self.vez.wrapping_add(1); let fonte = self.cuida(&vivas);
         let abertos: Vec<PathBuf> = vivas.iter().filter_map(|v| self.onde.get(&v.id).cloned()).collect(); for p in &abertos { self.regs.entry(p.clone()).or_default(); }
@@ -269,39 +247,35 @@ impl Leitor {
         let nada = Registro::default(); let reg = |v: &Viva| self.onde.get(&v.id).and_then(|p| self.regs.get(p)).unwrap_or(&nada);
         let modo = |v: &Viva| if v.status == "waiting" || v.status == "busy" && reg(v).abertas.values().any(|f| *f == Faz::Pergunta) { Modo::Espera } else if v.status == "busy" { Modo::Trabalha } else { Modo::Parado };
         let s = vivas.iter().max_by_key(|v| (modo(v) as u8, v.pedido.max(v.desde))); let total: u64 = self.hoje.values().sum();
-        let hoje = if total < 1000 { format!("{total} tokens") } else { format!("{} de tokens", mil(total)).replace("mil de", "mil") };
+        let hoje = match total { 0 => String::new(), t if t < 1000 => format!("hoje {t} tokens"), t => format!("hoje {} de tokens", mil(t)).replace("mil de", "mil") };
         // o limite manda no anel; quem não tem como ver o limite fica com o contexto nele
-        let l = &self.limite; let hora = carimbo(unsafe { &GetSystemTime() }); let vale = |v: Option<f64>, volta: &str| v.filter(|_| agora().saturating_sub(l.lido) < 3_600_000 && (volta.is_empty() || volta > hora.as_str())).map(|v| v.clamp(0.0, 100.0));
-        let (horas, semana) = (vale(l.horas, &l.volta), vale(l.semana, &l.volta_semana)); let entrar = horas.is_none() && fonte == Fonte::Entrar; let espera = horas.is_none() && matches!(fonte, Fonte::Nada | Fonte::Falhou);
-        let por = |v: f64| format!("{:.0}%", v.floor()); let monta = |modo, titulo: String, sub: String, frac: Option<f32>, contexto: String| {
-            let mut linhas = vec![("Contexto", match frac { Some(f) => format!("{} – {contexto}", por(f as f64 * 100.0)), None => "–".into() }), ("Hoje", hoje.clone())];
-            if horas.is_some() || entrar || espera { linhas.push(("Semana", semana.map_or("–".into(), |s| por(s) + &quando(&l.volta_semana).map_or(String::new(), |q| format!(" · renova {q}"))))); if entrar { linhas.push(("Limite", "clique no anel".into())); } else if let Some(q) = quando(&l.volta).filter(|_| horas.is_some()) { linhas.push(("Renova", q)); } }
-            let (anel, centro, legenda) = match horas { Some(h) => (Some(h as f32 / 100.0), por(h), "5 horas"), None if entrar => (None, "Entrar".into(), "ver limite"), None if espera => (None, "–".into(), "5 horas"), None => (frac, frac.map_or("–".into(), |f| por(f as f64 * 100.0)), "contexto") };
-            Leitura { modo, titulo, sub, anel, semana: semana.filter(|_| horas.is_some()).map(|s| s as f32 / 100.0), centro, legenda, linhas, entrar } };
-        let Some(s) = s else { return monta(Modo::Fora, "Claude fechado".into(), "Abra uma sessão do Claude Code".into(), None, String::new()) };
-        let (r, modo) = (reg(s), modo(s)); let faz_agora = [Faz::Comando, Faz::Edita, Faz::Agentes, Faz::Pesquisa, Faz::Le, Faz::Outra].into_iter().find(|f| r.abertas.values().any(|x| x == f)); let parado = agora().saturating_sub(s.desde);
-        let titulo = match modo { Modo::Espera => "Esperando você", Modo::Parado | Modo::Fora => if r.limite { "Limite atingido" } else if s.pedido > 0 && parado < 600_000 { "Respondeu" } else { "Esperando um pedido" },
-            Modo::Trabalha => match faz_agora { Some(Faz::Comando) => "Rodando um comando", Some(Faz::Edita) => "Editando arquivos", Some(Faz::Agentes) => "Usando agentes", Some(Faz::Pesquisa) => "Pesquisando na web", Some(Faz::Le) => "Lendo arquivos", Some(_) => "Usando ferramentas", None => "Respondendo" } };
-        let mut sub = vec![]; if !r.modelo.is_empty() { sub.push(modelo(&r.modelo)); } if modo == Modo::Parado { sub.push(ha(parado)); } if vivas.len() > 1 { sub.push(format!("{} sessões", vivas.len())); }
+        let l = &self.limite; let t = agora(); let vale = |v: Option<f64>, volta: &str, dura: u64| v.filter(|_| t.saturating_sub(l.lido) < 3_600_000).map(|v| Janela { usado: v.clamp(0.0, 100.0), volta: epoca(volta), dura }).filter(|j| j.volta.is_none_or(|v| v > t));
+        let mut js: Vec<Janela> = vec![]; if let Some(h) = vale(l.horas, &l.volta, 5 * DIA / 24) { js.push(h); js.extend(vale(l.semana, &l.volta_semana, 7 * DIA)); }
+        let mut i = Ia { entrar: js.is_empty() && fonte == Fonte::Entrar, ..Default::default() }; let espera = js.is_empty() && matches!(fonte, Fonte::Nada | Fonte::Falhou);
+        ordena(&mut js, curta); veste(&mut i, &js, t);
+        if i.entrar || espera {
+            let mut n = ["Semana", "5 horas"]; if curta { n.reverse(); } i.linhas = n.iter().enumerate().map(|(k, n)| Linha { ponto: k as u8, nome: n, valor: "–".into(), lado: if i.entrar && k == 0 { "clique no anel".into() } else { String::new() }, alerta: false }).collect();
+            (i.centro, i.legenda) = if i.entrar { ("Entrar".into(), "ver limite") } else { ("–".into(), "resta") };
+        }
+        let nada_a_ler = Linha { ponto: 3, nome: "Contexto", valor: "–".into(), ..Default::default() };
+        let Some(s) = s else { if js.is_empty() && !i.entrar && !espera { i.centro = "–".into(); i.legenda = "contexto"; } i.estado = "fechado".into(); i.linhas.push(nada_a_ler); return (i, hoje) };
+        let (r, modo) = (reg(s), modo(s)); let faz_agora = [Faz::Comando, Faz::Edita, Faz::Agentes, Faz::Pesquisa, Faz::Le, Faz::Outra].into_iter().find(|f| r.abertas.values().any(|x| x == f)); let parado = t.saturating_sub(s.desde); i.modo = modo;
+        i.estado = match modo { Modo::Espera => "Esperando você".into(), Modo::Parado | Modo::Fora => if r.limite { "Limite atingido".into() } else if s.pedido > 0 { format!("Respondeu {}", ha(parado)) } else { "Esperando um pedido".into() },
+            Modo::Trabalha => match faz_agora { Some(Faz::Comando) => "Rodando um comando", Some(Faz::Edita) => "Editando arquivos", Some(Faz::Agentes) => "Usando agentes", Some(Faz::Pesquisa) => "Pesquisando na web", Some(Faz::Le) => "Lendo arquivos", Some(_) => "Usando ferramentas", None => "Respondendo" }.into() };
+        if !r.modelo.is_empty() { i.plano = modelo(&r.modelo); }
         let escolha = self.escolhas.iter().find(|e| e.0 == r.modelo || e.0.is_empty()).map(|e| e.1); let mut j = janela(&r.modelo, &r.versao, escolha); if r.contexto > j { j = 1_000_000.max(r.contexto); }      // passou do ponto: a janela é a inteira
-        let tem = r.contexto > 0; monta(modo, titulo.into(), sub.join(" · "), tem.then_some(r.contexto as f32 / j as f32), de(r.contexto, j))
+        if r.contexto > 0 {
+            let f = r.contexto as f64 / j as f64; let c = Linha { ponto: 3, nome: "Contexto", valor: por(f * 100.0), lado: de(r.contexto, j), alerta: false };
+            if js.is_empty() && !i.entrar && !espera { i.anel[0] = Some(f as f32); i.centro = c.valor.clone(); i.legenda = "contexto"; i.linhas.push(Linha { ponto: 0, ..c }); } else { i.linhas.push(c); }
+        } else { if js.is_empty() && !i.entrar && !espera { i.centro = "–".into(); i.legenda = "contexto"; } i.linhas.push(nada_a_ler); }
+        if vivas.len() > 1 { return (i, if hoje.is_empty() { format!("{} sessões", vivas.len()) } else { format!("{} sessões · {hoje}", vivas.len()) }); } (i, hoje)
     }
-}
-/// Começa a tarefa de leitura; cada pedido só responde (com WM_CLAUDE em `msg`) se algo mudou.
-pub fn inicia(msg: HWND) -> mpsc::Sender<()> {
-    let (tx, rx) = mpsc::channel::<()>(); let h = msg.0 as isize;
-    std::thread::spawn(move || {
-        let Some(base) = pasta() else { return }; let mut l = Leitor { base, ..Default::default() };
-        while rx.recv().is_ok() { while rx.try_recv().is_ok() {} let n = Some(l.le()); let mut e = ESTADO.lock().unwrap(); if *e != n { *e = n; drop(e); unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_CLAUDE, WPARAM(0), LPARAM(0)); } } }
-    }); tx
-}
-/// `--claude`: mostra no terminal o que o widget leria, com o tempo de cada leitura.
-pub fn mostra() {
-    let Some(base) = pasta() else { return }; let mut l = Leitor { base, ..Default::default() };
-    for _ in 0..4 { let t = std::time::Instant::now(); let r = l.le(); println!("{:.1} ms  {r:?}", t.elapsed().as_secs_f32() * 1000.0); std::thread::sleep(std::time::Duration::from_millis(700)); }
-    println!("arquivos: {}  respostas hoje: {}  programa: {:?}", l.regs.len(), l.hoje.len(), programa().and_then(|p| p.file_name().map(|n| n.to_os_string())));
-    let t = std::time::Instant::now(); while CONSULTA.lock().unwrap().rodando && t.elapsed().as_secs() < 90 { std::thread::sleep(std::time::Duration::from_millis(100)); }
-    let fonte = CONSULTA.lock().unwrap().fonte; println!("consulta do limite: {fonte:?} em {:.1} s\n{:?}", t.elapsed().as_secs_f32(), l.le());
+    /// Para `--ia`: quantos arquivos, o programa achado e a resposta da consulta do limite.
+    pub fn resumo(&self) {
+        println!("arquivos: {}  respostas hoje: {}  programa: {:?}", self.regs.len(), self.hoje.len(), programa().and_then(|p| p.file_name().map(|n| n.to_os_string())));
+        let t = std::time::Instant::now(); while CONSULTA.lock().unwrap().rodando && t.elapsed().as_secs() < 90 { std::thread::sleep(std::time::Duration::from_millis(100)); }
+        let fonte = CONSULTA.lock().unwrap().fonte; println!("consulta do limite: {fonte:?} em {:.1} s", t.elapsed().as_secs_f32());
+    }
 }
 
 #[cfg(test)]
@@ -337,7 +311,6 @@ mod testes {
     #[test] fn limite_na_resposta() {
         let t = "Session\n\nCurrent session: 30% used · resets 5:10am\nCurrent week (all models): 48.5% used · resets Aug 6"; assert_eq!(acha(t, "Current session"), Some(30.0)); assert_eq!(acha(t, "Current week (all models)"), Some(48.5)); assert_eq!(acha("Current session é 7%", "Current session"), Some(7.0)); assert_eq!(acha("nada", "Current session"), None); assert_eq!(acha("Current session ····%", "Current session"), None);
         assert!(nova_o_bastante("2.1.292 (Claude Code)")); assert!(!nova_o_bastante("2.1.99 (Claude Code)")); assert!(nova_o_bastante("3.0.0")); assert!(!nova_o_bastante(""));
-        assert!(local("2026-08-04T05:09:59.83").is_some_and(|t| t.wMinute % 10 == 0)); assert!(local("null").is_none()); assert!(local("").is_none()); assert!(quando("2020-01-03T12:00:00").is_some());
     }
     #[test] fn textos() {
         assert_eq!(modelo("claude-opus-5-6"), "Opus 5.6"); assert_eq!(modelo("claude-haiku-4-5-20251001"), "Haiku 4.5"); assert_eq!(modelo("claude-sonnet-5"), "Sonnet 5"); assert_eq!(modelo("claude-opus-4-6[1m]"), "Opus 4.6");
