@@ -12,7 +12,7 @@ pub const MAX_P: usize = 14;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Cena { pub tela: [f32; 4], pub geral: [f32; 4], pub luz: [f32; 4], pub extra: [f32; 4], pub forma: [f32; 4], pub retro: [f32; 4], pub anel: [[f32; 4]; 8], pub w: [[f32; 4]; MAX_W * 4], pub b: [[f32; 4]; MAX_B],
-    pub carro: [f32; 4], pub pw: [[f32; 4]; MAX_W * 2], pub f: [[f32; 4]; MAX_F * 2], pub p: [[f32; 4]; MAX_P * 2], pub v: [[f32; 4]; 8] }
+    pub carro: [f32; 4], pub pw: [[f32; 4]; MAX_W * 2], pub f: [[f32; 4]; MAX_F * 2], pub p: [[f32; 4]; MAX_P * 2], pub v: [[f32; 4]; 8], pub l: [[f32; 4]; MAX_W] }
 
 struct Alvo { srv: ID3D11ShaderResourceView, rtv: ID3D11RenderTargetView, w: u32, h: u32 }
 

@@ -1,3 +1,6 @@
+[1.11.2]
+- Corrigido: no Liquid Glass, passar o mouse em um widget mexia a luz de todos; agora só a dele acompanha
+
 [1.11.1]
 - Corrigido: ao clicar em outra tela, os widgets podiam ficar por cima dos programas, principalmente com uma doca como o MyDockFinder aberta
 - Corrigido: ao voltar do Win+D, os widgets descem na hora para trás dos programas

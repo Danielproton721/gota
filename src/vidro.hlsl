@@ -11,7 +11,7 @@
 cbuffer Cena : register(b0) {
     float4 tela;            // largura, altura, tempo, tema (0..1)
     float4 geral;           // nº widgets, nº bolhas, união entre widgets, união com bolhas
-    float4 luz;             // direção x,y; escala; fosco
+    float4 luz;             // livre; livre; escala; fosco
     float4 extra;           // amostras do espectro (cai em GPU fraca); refração; prisma; opacidade
     float4 forma;           // relógio: disco, placa; luz na borda; sombra
     float4 retro;           // Windows 98: quanto já entrou (0..1), tamanho do ponto, entrando (1) ou saindo (0), na troca
@@ -23,6 +23,7 @@ cbuffer Cena : register(b0) {
     float4 Peca[MAX_F * 2];    // peças que fazem sombra: [0] centro e meio tamanho  [1] raio, widget, espalhamento e descida da sombra
     float4 Pont[MAX_P * 2];    // ponteiros: [0] centro, raio, widget  [1] ângulo, comprimento, largura, cor + 8 (último do mostrador) + 16 (tanque)
     float4 Som[8];            // barras do som: [0] x, base, passo, degrau  [1] quantas, degraus, brilho, widget  [2..7] altura de cada uma
+    float4 Luz[MAX_W];      // de onde vem a luz em cada widget (x, y): só o que está debaixo do mouse a acompanha
 };
 
 Texture2D fundo : register(t0);
@@ -103,11 +104,11 @@ S entre(S a, S b, float t) {
     S r; r.d = lerp(a.d, b.d, t); r.g = normalize(lerp(a.g, b.g, t) + 1e-5); r.b = lerp(a.b, b.b, t); return r;
 }
 
-struct Campo { S s; int dono; float dw; S bolha; float brilho; };
+struct Campo { S s; int dono, vizinho; float dw, dv; S bolha; float brilho; };      // o widget mais perto e o segundo, com as distâncias
 
 Campo campo(float2 p) {
     Campo c;
-    c.s.d = 1e5; c.s.g = float2(0, 1); c.s.b = 20; c.dono = -1; c.dw = 1e5;
+    c.s.d = 1e5; c.s.g = float2(0, 1); c.s.b = 20; c.dono = c.vizinho = -1; c.dw = c.dv = 1e5;
     c.bolha.d = 1e5; c.bolha.g = float2(0, 1); c.bolha.b = 1; c.brilho = 1;
     [loop] for (int i = 0; i < (int)geral.x; i++) {
         float4 a = W[i * 4], b = W[i * 4 + 1], e = W[i * 4 + 3];
@@ -120,7 +121,7 @@ Campo campo(float2 p) {
             s = entre(s, caixa(q, a.zw, e.y, 30 * luz.z), forma.y);
         } else s = caixa(p - a.xy, a.zw, b.x, e.z);
         s.d += (1 - b.w) * 40;
-        if (s.d < c.dw) { c.dw = s.d; c.dono = i; }
+        if (s.d < c.dw) { c.dv = c.dw; c.vizinho = c.dono; c.dw = s.d; c.dono = i; } else if (s.d < c.dv) { c.dv = s.d; c.vizinho = i; }
         c.s = une(c.s, s, geral.z);
     }
     S lisa = c.s;
@@ -131,6 +132,13 @@ Campo campo(float2 p) {
         c.s = une(c.s, s, min(geral.w, b.z * 1.6));
     }
     return c;
+}
+
+// A luz deste ponto é a do widget dele. Onde dois se fundem, ou numa bolha solta entre eles, passa de uma à outra sem emenda.
+float2 luzDe(Campo c) {
+    float larga = max(max(geral.z * .6, saturate(c.dw / (4 * luz.z)) * 24 * luz.z), .01);
+    float2 a = normalize(Luz[max(c.dono, 0)].xy), b = normalize(Luz[max(c.vizinho, 0)].xy);
+    return lerp(a, b, c.vizinho < 0 ? 0 : .5 * (1 - smoothstep(0, larga, c.dv - c.dw)));      // sem normalizar: entre luzes opostas ela enfraquece, em vez de virar de repente
 }
 
 // ---------- óptica ----------
@@ -366,7 +374,7 @@ float4 ps(float4 sp : SV_Position) : SV_Target {
     Campo c = campo(p);
     float cob = saturate(.5 - c.s.d);
     int k = max(c.dono, 0); float4 w3 = W[k * 4 + 3], w1 = W[k * 4 + 1];
-    float2 L = normalize(luz.xy); bool velho = retro.x > .001 && trama(p) < retro.x;     // este ponto já é do Windows 98?
+    float2 L = luzDe(c); bool velho = retro.x > .001 && trama(p) < retro.x;     // este ponto já é do Windows 98?
 
     // sombra: difusa e deslocada; bolhas pequenas quase não projetam
     float sombra = 0;
