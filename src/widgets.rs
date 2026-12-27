@@ -1,19 +1,22 @@
 //! O que cada widget mostra. Unidades lógicas; a escala fica por conta do Pincel.
 use crate::ia::{self, Ia, Leitura, Modo, CODEX, DEEPSEEK, NIA, NOMES_IA};
 use crate::config::*;
+use crate::estojo::{self, Cena};
+use crate::fone::{Fone, BAIXA, ESTOJO};
 use crate::musica::{Tocando, CAPA};
 use crate::pincel::{rgb, Cor, Lado::*, Peso::{self, *}, Pincel};
 use windows::Win32::Foundation::SYSTEMTIME;
 
-pub const N: usize = 5;
+pub const N: usize = 6;
 pub const RELOGIO: usize = 0;
 pub const CALENDARIO: usize = 1;
 pub const SISTEMA: usize = 2;
 pub const MUSICA: usize = 3;
 pub const CLAUDE: usize = 4;
-pub const NOMES: [&str; N] = ["Relógio", "Calendário", "Desempenho", "Música", "Limites de IA"];
+pub const FONE: usize = 5;
+pub const NOMES: [&str; N] = ["Relógio", "Calendário", "Desempenho", "Música", "Limites de IA", "Fone"];
 /// Espaço reservado para cada um: o maior tamanho entre os estilos.
-pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 275.0), (580.0, 610.0), (580.0, 350.0), (380.0, 436.0)];
+pub const MAX: [(f32, f32); N] = [(520.0, 224.0), (380.0, 275.0), (580.0, 610.0), (580.0, 350.0), (380.0, 436.0), (380.0, 180.0)];
 /// A largura do mais largo de todos: é a da textura que guarda os desenhos.
 pub const MAX_L: f32 = 580.0;
 /// Lado do 1×1: dois deles, com o vão de 20 no meio, dão a largura de um 2×1.
@@ -21,7 +24,7 @@ pub const LADO: f32 = 180.0;
 const TAM_RELOGIO: [(f32, f32); 3] = [(520.0, 224.0), (330.0, 156.0), (224.0, 224.0)];
 const TAM_PLAYER: [(f32, f32); 3] = [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)];
 pub const RAIO_DISCO: f32 = 104.0;
-pub fn tam(i: usize, c: &Config) -> (f32, f32) { if i != RELOGIO && c.quadrado(i) { return (LADO, LADO); } if c.w98() { return crate::retro::tam(i, c); } if c.carro() { return crate::carro::tam(i, c); } match i { RELOGIO => TAM_RELOGIO[c.e(ROSTO) as usize], MUSICA => TAM_PLAYER[c.e(PLAYER) as usize], SISTEMA => (380.0, altura_sistema(c)), CLAUDE => (380.0, altura_ias(c)), _ => (380.0, 188.0) } }
+pub fn tam(i: usize, c: &Config) -> (f32, f32) { if i != RELOGIO && c.quadrado(i) { return (LADO, LADO); } if c.w98() { return crate::retro::tam(i, c); } if c.carro() { return crate::carro::tam(i, c); } match i { RELOGIO => TAM_RELOGIO[c.e(ROSTO) as usize], MUSICA => TAM_PLAYER[c.e(PLAYER) as usize], SISTEMA => (380.0, altura_sistema(c)), CLAUDE => (380.0, altura_ias(c)), FONE => (380.0, 168.0), _ => (380.0, 188.0) } }
 /// Anterior, tocar/pausar e próxima: centro e raio, em cada estilo de player.
 const BOTOES: [[(f32, f32, f32); 3]; 3] = [[(136.0, 142.0, 20.0), (190.0, 142.0, 24.0), (244.0, 142.0, 20.0)], [(258.0, 44.0, 18.0), (302.0, 44.0, 22.0), (346.0, 44.0, 18.0)], [(66.0, 315.0, 20.0), (124.0, 315.0, 26.0), (182.0, 315.0, 20.0)]];
 const BOTOES_1X1: [(f32, f32, f32); 3] = [(46.0, 148.0, 15.0), (90.0, 148.0, 19.0), (134.0, 148.0, 15.0)];
@@ -311,6 +314,40 @@ pub fn limites(p: &mut Pincel, l: &Leitura, c: &Config) {
             p.texto(if cabe { &r.lado } else { r.lado.split(" · ").next().unwrap_or("") }, 360.0, y, 12.0, peso, Dir, cor, sobra);
         }
     }
+}
+
+// ---------- fone ----------
+pub fn com(c: Cor, a: f32) -> Cor { [c[0], c[1], c[2], c[3] * a.clamp(0.0, 1.0)] }
+/// O que escrever embaixo do nome de um fone desligado.
+pub fn sem_fone(f: &Fone) -> [String; 2] { if f.nome.is_empty() { ["Nenhum fone pareado".into(), "Conecte um pelo Windows".into()] } else { ["Desconectado".into(), f.carga_geral().map_or(String::new(), |g| format!("Última carga: {g}%"))] } }
+/// Estojo pequeno, para o anel e a linha dele.
+fn estojinho(p: &mut Pincel, x: f32, y: f32, l: f32, cor: Cor) { let (hx, hy) = (l / 2.0, l * 0.37); p.forma(x, y, hx, hy, cor, |a, b| { let d = crate::pincel::ret(a, b, hx, hy, hy * 0.92); (d + l * 0.045).abs() - l * 0.045 }); p.barra(x - hx, y - hy * 0.42, l, l * 0.085, 0.0, cor); }
+fn relampago(p: &mut Pincel, x: f32, y: f32, h: f32, cor: Cor) { let v: Vec<(f32, f32)> = [(0.10, -0.5), (-0.30, 0.08), (-0.03, 0.08), (-0.10, 0.5), (0.30, -0.10), (0.03, -0.10), (0.10, -0.5)].iter().map(|q| (q.0 * h, q.1 * h)).collect(); p.forma(x, y, h * 0.35, h * 0.55, cor, |a, b| dentro(&v, a, b)); }
+/// A cena do fone à esquerda; à direita, o nome e a carga: a do conjunto ou, se o fone contar, a de cada lado e a do estojo.
+pub fn fone(p: &mut Pincel, f: &Fone, n: &Cena, c: &Config) {
+    let q = c.quadrado(FONE); let (tom, amb) = (tons(c.vista())[0], ambar(c.vista())); let (k, kc) = n.entra(); let (sai, ent) = (1.0 - k * 2.2, k * 2.2 - 1.2); let (area, s) = if q { ([90.0, 65.0, 168.0, 122.0], 16.4) } else { ([99.0, 84.0, 178.0, 158.0], 21.6) };
+    estojo::poe(p, area, s, n); let nome = if f.nome.is_empty() { "Fone Bluetooth" } else { &f.nome }; let fora = sem_fone(f); let ultima = f.carga_geral().filter(|_| !f.nome.is_empty()); let f = n.carga(f);
+    let cor = |v: Option<u8>| if v.is_some_and(|v| v <= BAIXA) { amb } else { tom }; let num = |i: usize| format!("{:.0}", n.nivel[i].x.clamp(0.0, 1.0) * 100.0); let lados = f.lados();
+    if q {
+        p.texto(nome, 90.0, 140.0, 14.5, Semi, Meio, BRANCO, 156.0); let t = ultima.map_or(fora[0].clone(), |g| format!("{} · {g}%", fora[0])); p.texto(&t, 90.0, 158.0, 12.5, Normal, Meio, com(SUAVE, sai), 160.0);
+        if !lados { if f.geral.is_some() { let t = format!("{}%", num(0)); let w = p.texto(&t, -900.0, 0.0, 13.0, Semi, Esq, BRANCO, 0.0); let x = 90.0 - (w + 36.0) / 2.0; pilha(p, x, 147.8, 28.0, 13.0, n.nivel[0].x, com(cor(f.geral), kc), kc); p.texto(&t, x + 36.0, 159.0, 13.0, Semi, Esq, com(BRANCO, kc), 0.0); } else { p.texto("Conectado", 90.0, 158.0, 12.5, Normal, Meio, com(SUAVE, ent), 0.0); } return; }
+        let itens: Vec<(usize, String)> = (0..3).filter(|i| f.partes[*i].is_some()).map(|i| (i, format!("{}%", num(i + 1)))).collect(); let larg = |p: &mut Pincel, t: &str| p.texto(t, -900.0, 0.0, 12.5, Semi, Esq, BRANCO, 0.0);
+        let ls: Vec<f32> = itens.iter().map(|(i, t)| larg(p, t) + if *i == ESTOJO { 20.0 } else { 12.0 }).collect(); let mut x = 90.0 - (ls.iter().sum::<f32>() + 10.0 * (ls.len() as f32 - 1.0)) / 2.0;
+        for ((i, t), l) in itens.iter().zip(ls) { let g = if *i == ESTOJO { estojinho(p, x + 8.0, 154.6, 15.0, com(SUAVE, kc)); 20.0 } else { p.texto(["E", "D"][*i], x, 159.0, 12.5, Normal, Esq, com(SUAVE, kc), 0.0); 12.0 }; let v = f.partes[*i]; p.texto(t, x + g, 159.0, 12.5, Semi, Esq, com(if v.is_some_and(|v| v <= BAIXA) { amb } else { BRANCO }, kc), 0.0); x += l + 10.0; } return;
+    }
+    let (x, y) = (200.0, 49.0 + 26.0 * (1.0 - k)); p.texto(nome, x, y, 17.0, Semi, Esq, BRANCO, 160.0);
+    p.texto(&fora[0], x, y + 20.0, 13.0, Normal, Esq, com(SUAVE, sai), 160.0); p.texto(&fora[1], x, y + 38.0, 13.0, Normal, Esq, com(SUAVE, sai), 160.0); p.texto("Conectado", x, y + 20.0, 13.0, Normal, Esq, com(SUAVE, ent), 160.0); if kc < 0.004 { return; }
+    if !lados { if f.geral.is_some() { p.texto(&format!("{}%", num(0)), x - 1.5, 118.0, 36.0, Semi, Esq, com(BRANCO, kc), 0.0); p.barra(x, 130.0, 160.0, 7.0, 3.5, com(TRILHO, kc)); let v = n.nivel[0].x.clamp(0.0, 1.0); if v > 0.003 { p.barra(x, 130.0, (160.0 * v).max(7.0), 7.0, 3.5, com(cor(f.geral), kc)); } } return; }
+    for i in 0..3 {
+        let (x, y, v) = (x + 21.0 + 59.0 * i as f32, 102.0, f.partes[i]); let w = if v.is_some() { kc } else { 0.45 * kc }; p.anel(x, y, 18.6, 5.2, n.nivel[i + 1].x, com(TRILHO, w), com(cor(v), kc));
+        if i == ESTOJO { estojinho(p, x, y, 16.0, com(BRANCO, w)); } else { p.texto(["E", "D"][i], x, y + 5.2, 14.5, Semi, Meio, com(BRANCO, w), 0.0); }
+        let t = if v.is_some() { format!("{}%", num(i + 1)) } else { "–".into() }; let d = if f.carga[i] { 5.0 } else { 0.0 }; let l = p.texto(&t, x + d, 142.0, 13.5, Semi, Meio, com(BRANCO, w), 0.0); if f.carga[i] { relampago(p, x + d - l / 2.0 - 6.5, 137.4, 12.0, com(tom, kc)); }
+    }
+}
+/// A pilha dos aparelhos da Apple: contorno, carga e o bico.
+fn pilha(p: &mut Pincel, x: f32, y: f32, l: f32, a: f32, v: f32, cor: Cor, k: f32) {
+    let (hx, hy) = (l / 2.0 - 1.4, a / 2.0); let g = com(rgb(0xffffff, 0.55), k); p.forma(x + hx, y + hy, hx, hy, g, |u, w| (crate::pincel::ret(u, w, hx, hy, a * 0.32) + 0.55).abs() - 0.55); p.barra(x + l - 2.0, y + a * 0.33, 1.7, a * 0.34, 0.8, g);
+    let m = 2.1; let t = 2.0 * hx - 2.0 * m; let v = v.clamp(0.0, 1.0); if v > 0.003 { p.barra(x + m, y + m, (t * v).max(2.6), a - 2.0 * m, (a * 0.19).min(t * v / 2.0).max(0.9), cor); }
 }
 
 pub fn musica(p: &mut Pincel, t: &Tocando, c: &Config) {

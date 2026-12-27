@@ -45,7 +45,7 @@ fn cor_em(i: usize) -> (f32, f32) { (20.0 + CARTAO.1 * (i % 3) as f32, 320.0 + 4
 /// Onde ficam as luzes e as telas do Painel (centro).
 fn luz_em(i: usize) -> (f32, f32) { (216.0 + 42.0 * i as f32, 318.0) }
 fn tela_em(i: usize) -> (f32, f32) { (220.0 + 72.0 * i as f32, 368.0) }
-fn widget_y(i: usize) -> f32 { 370.0 + i as f32 * 37.0 }
+fn widget_y(i: usize) -> f32 { 369.0 + i as f32 * 36.0 }
 const SDF: (usize, usize) = (260, 112);
 const ABAS: [&str; 5] = ["Vidro", "Estilos", "Widgets", "Desempenho", "IA"];
 /// x e largura de cada aba, conforme o nome.
@@ -89,7 +89,7 @@ impl Painel {
             4 => { if ia::tem_chave() || self.cfg.ger[IA + ia::DEEPSEEK] == 1 { v.push((Id::Chave, CHAVE)); } for (k, y) in IAS.iter().enumerate() { v.push((Id::ViraG(IA + k), [20.0, y - 21.0, L - 40.0, 48.0])); } if !self.cfg.carro() { seg(&mut v, &|i| Id::G(FOCO, i), 2, 494.0); } seg(&mut v, &|i| Id::G(ANEL, i), 3, if self.cfg.carro() { 494.0 } else { 536.0 }); }
             3 => { for (k, _, y) in MEDIDAS { vira(&mut v, Id::ViraG(k), y); } for (i, d) in self.lista().iter().enumerate() { let (x, y) = disco_em(i); v.push((Id::Disco(d.0), [x, y, 120.0, 36.0])); } }
             _ => { vira(&mut v, Id::ViraG(ESCONDIDO), 318.0); let [(x, l), (x2, l2)] = self.colunas();
-                for i in 0..N { for k in 0..2u8 { v.push((Id::Formato(i, k), [x + l / 2.0 * k as f32, widget_y(i) - 18.0, l / 2.0, 36.0])); } for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x2 + l2 / 3.0 * k as f32, widget_y(i) - 18.0, l2 / 3.0, 36.0])); } v.push((Id::Widget(i), [20.0, widget_y(i) - 18.0, L - 40.0, 36.0])); } vira(&mut v, Id::Auto, 566.0); }
+                for i in 0..N { for k in 0..2u8 { v.push((Id::Formato(i, k), [x + l / 2.0 * k as f32, widget_y(i) - 18.0, l / 2.0, 36.0])); } for k in 0..3u8 { v.push((Id::Tamanho(i, k), [x2 + l2 / 3.0 * k as f32, widget_y(i) - 18.0, l2 / 3.0, 36.0])); } v.push((Id::Widget(i), [20.0, widget_y(i) - 18.0, L - 40.0, 36.0])); } vira(&mut v, Id::Auto, 592.0); }
         }
         v.push((Id::Padrao, [L / 2.0 - 90.0, 622.0, 180.0, 32.0])); v.push((Id::Busca, BUSCA)); v.push((Id::Relato, RELATO)); v
     }
@@ -228,8 +228,8 @@ impl Painel {
                 for i in 0..N { let y = widget_y(i); let v = self.m(51 + i as u16, c.aparece(i) as u8 as f32); let cor = if pl.preta() { let f = forte; [f[0], f[1], f[2], 0.60 + 0.40 * v.clamp(0.0, 1.0)] } else { forte }; pl.escreve(&mut p, NOMES[i], pl.margem(), y + 5.0, 15.0, Normal, Esq, cor, 0.0); pl.chave(&mut p, L, y, v);
                     let (f, k) = (self.m(130 + i as u16, c.quadrado(i) as u8 as f32), self.m(62 + i as u16, c.tamanho[i] as f32)); pl.seletor(&mut p, col[0].0, y - 16.0, col[0].1, 32.0, &["2×1", "1×1"], f); pl.seletor(&mut p, col[1].0, y - 16.0, col[1].1, 32.0, &["P", "M", "G"], k);
                     if !pl.velha() { for (x, l) in col { pl.apaga(&mut p, x, y - 16.0, l, 32.0, 1.0 - v); } } }
-                pl.linha(&mut p, 24.0, 542.0, L - 48.0);
-                com_chave(&mut p, "Iniciar com o Windows", 566.0); let v = self.m(61, self.auto as u8 as f32); pl.chave(&mut p, L, 566.0, v);
+                pl.linha(&mut p, 24.0, 571.0, L - 48.0);
+                com_chave(&mut p, "Iniciar com o Windows", 592.0); let v = self.m(61, self.auto as u8 as f32); pl.chave(&mut p, L, 592.0, v);
             }
         }
         let aperto = |j: &mut Self, i: u16, id: Id| j.m(120 + i, (j.apertado == Some(id) && j.sobre == Some(id)) as u8 as f32); let sobre = |j: &Self, id: Id| (j.sobre == Some(id)) as u8 as f32;

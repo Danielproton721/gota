@@ -1,6 +1,7 @@
 //! Tema Painel: a estética do automobilismo dos anos 2000. Mostradores redondos com luz por trás, telas de cristal líquido
 //! de segmentos, tanque para os limites de IA e som de carro. O que se mexe (ponteiros, barras, vidro) é da placa de vídeo.
 use crate::config::*;
+use crate::{estojo::Cena, fone::Fone};
 use crate::ia::{self, Ia, Leitura, Modo, DEEPSEEK, NIA, NOMES_IA};
 use crate::musica::{Tocando, CAPA};
 use crate::pincel::{ret, rgb, Lado::{self, *}, Peso::{self, *}, Pincel};
@@ -60,7 +61,7 @@ fn borra(px: &[u8], w: usize, h: usize, sigma: f32) -> Vec<u8> {
     a.iter().map(|v| (v / 256) as u8).collect()
 }
 /// Põe uma camada (pré-multiplicada) por cima, com o canto em (x, y) do bitmap.
-fn sobrepoe(p: &mut Pincel, px: &[u8], w: usize, x: i32, y: i32, forca: f32) {
+pub fn sobrepoe(p: &mut Pincel, px: &[u8], w: usize, x: i32, y: i32, forca: f32) {
     let k = (forca * 256.0) as u32;
     for (j, l) in px.chunks(w * 4).enumerate() {
         let y = y + j as i32; if y < 0 || y >= p.h as i32 { continue; }
@@ -224,7 +225,7 @@ impl Ponteiro { pub fn volta(&self) -> bool { self.ate - self.de > 359.0 } }
 // ---------- tamanhos ----------
 const K: f32 = 380.0 / 440.0;      // o desenho original tem 440 de largura
 pub fn tam(i: usize, c: &Config) -> (f32, f32) {
-    match i { RELOGIO => [(380.0, 169.0), (330.0, 124.0), (224.0, 224.0)][c.e(ROSTO) as usize], CALENDARIO => (380.0, 275.0), MUSICA => [(580.0, 160.0), (380.0, 106.0), (248.0, 350.0)][c.e(PLAYER) as usize], CLAUDE => (380.0, tanques(c).1), _ => { let (v, l, a) = postos(c); (l, if v.is_empty() { 88.0 } else { a }) } }
+    match i { RELOGIO => [(380.0, 169.0), (330.0, 124.0), (224.0, 224.0)][c.e(ROSTO) as usize], CALENDARIO => (380.0, 275.0), MUSICA => [(580.0, 160.0), (380.0, 106.0), (248.0, 350.0)][c.e(PLAYER) as usize], CLAUDE => (380.0, tanques(c).1), FONE => (380.0, 150.0), _ => { let (v, l, a) = postos(c); (l, if v.is_empty() { 88.0 } else { a }) } }
 }
 /// Onde fica cada mostrador do desempenho: medida (ou NG e o disco), centro e raio. Depois, a largura e a altura do widget.
 fn postos(c: &Config) -> (Vec<(usize, u8, f32, f32, f32)>, f32, f32) {
@@ -392,6 +393,40 @@ pub fn limites(p: &mut Pincel, s: &Leitura, c: &Config, lig: bool) {
     } return; }
     let b = tanques(c).0; if b.iter().all(Option::is_none) { return recado(p, l, a, &["Escolha o que mostrar em Personalizar"], &z); }
     for (k, y) in b.iter().enumerate() { let Some(y) = *y else { continue }; if k < NANEL { tanque(p, 92.0, y + 92.0, 85.0, de(k), k, s, &z); bordo(p, y, de(k), &z); } else { saldo(p, 0.0, y, l, de(k), &z); } }
+}
+
+// ---------- fone ----------
+/// Quantos quadros tem a animação na tela de pontos.
+pub const PULOS: f32 = 24.0;
+/// Tela de pontos, como a dos sons de carro: a cena do fone em preto e branco, com meio-tom.
+fn pontos(p: &mut Pincel, [x, y, l, a]: [f32; 4], t: f32, arco: bool, k: u32) {
+    const G: f32 = 2.0; const B: [f32; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0]; let (w, h) = ((l / G) as usize, (a / G) as usize); let d = crate::estojo::desenha(t, [0.0; 3], arco, w, h, h as f32 / 6.3, false);
+    let cheio = |i: i32, j: i32| i >= 0 && j >= 0 && i < w as i32 && j < h as i32 && d[(j as usize * w + i as usize) * 4 + 3] >= 128;
+    for j in 0..h as i32 { for i in 0..w as i32 {
+        let o = (j as usize * w + i as usize) * 4; let borda = cheio(i, j) && !(cheio(i - 1, j) && cheio(i + 1, j) && cheio(i, j - 1) && cheio(i, j + 1)); let claro = d[o + 1] as f32 / d[o + 3].max(1) as f32;
+        let on = borda || cheio(i, j) && (0.93 - claro) * 1.9 > (B[(j as usize % 4) * 4 + i as usize % 4] + 0.5) / 16.0; if on { p.barra(x + i as f32 * G, y + j as f32 * G, G * 0.88, G * 0.88, 0.0, rgb(k, 0.90)); }
+    } }
+}
+/// A carga em blocos de cristal; os apagados continuam aparecendo de leve.
+fn pilha(p: &mut Pincel, x: f32, y: f32, l: f32, a: f32, n: usize, v: f32, k: u32) { let passo = l / n as f32; let on = (v * n as f32 - 0.04).ceil().max(0.0) as usize; for i in 0..n { p.barra(x + passo * i as f32, y, passo - 2.4, a, 0.0, rgb(k, if i < on { 0.92 } else { 0.08 })); } }
+pub fn fone(p: &mut Pincel, f: &Fone, n: &Cena, c: &Config, lig: bool) {
+    p.placa = true; let z = luzes(c, lig); let (l, a) = crate::widgets::tam(FONE, c); corpo(p, 0.0, 0.0, l, a, 11.0); let quad = c.quadrado(FONE); let v = if quad { [11.0, 11.0, 158.0, 158.0] } else { [13.0, 13.0, 354.0, 124.0] }; let k = lcd(p, v[0], v[1], v[2], v[3], &z);
+    let t = (n.t * PULOS).round() / PULOS; let on = f.conectado; let nome = if f.nome.is_empty() { "Fone Bluetooth" } else { &f.nome }; let tinta = if lig { 0.93 } else { 0.0 };
+    // o nome em segmentos, cortado se não couber; em letra comum se tiver algo que o visor não forma
+    let titulo = |p: &mut Pincel, x: f32, y: f32, h: f32, l: f32, meio: bool| { let o = Seg { ar: 0.17, sombra: !quad, ..Seg::let14(k) }; match visor_de(nome) { Some(s) => { let cabem = ((l + h * o.ar) / (o.cel(h) + h * o.ar)) as usize; let s: String = s.chars().take(cabem).collect(); let s = s.trim_end(); let s = if lig { s.to_string() } else { " ".repeat(s.chars().count()) }; seg(p, &s, if meio { x + l / 2.0 } else { x }, y, h, if meio { Meio } else { Esq }, &o); } None => { letra(p, nome, if meio { x + l / 2.0 } else { x }, y + h * 0.95, h * 1.2, Semi, if meio { Meio } else { Esq }, k, tinta, l); } } };
+    let num = |i: usize| (n.nivel[i].x.clamp(0.0, 1.0) * 100.0).round(); let fora = sem_fone(f); let andando = on && n.t < 0.62; let estado = if !on { fora[0].to_uppercase() } else if andando { "CONECTANDO".into() } else { "CONECTADO".into() }; let sinal = |p: &mut Pincel, s: &str, x: f32, y: f32, t: f32, lado: Lado, a: f32| { letra(p, s, x, y, t, Semi, lado, k, a * tinta, 0.0); };
+    if quad {
+        pontos(p, [20.0, 17.0, 140.0, 84.0], t, n.arco, k); titulo(p, 19.0, 107.0, 12.0, 142.0, true);
+        if !on || andando || f.carga_geral().is_none() { sinal(p, &estado, 90.0, 141.0, 11.5, Meio, 0.93); if !on { sinal(p, &fora[1].to_uppercase(), 90.0, 157.0, 10.5, Meio, 0.6); } }
+        else if f.lados() { let m: Vec<usize> = (0..3).filter(|i| f.partes[*i].is_some()).collect(); for (q, i) in m.iter().enumerate() { let x = 90.0 + (q as f32 - (m.len() as f32 - 1.0) / 2.0) * 48.0; sinal(p, ["ESQ", "DIR", "ESTOJO"][*i], x, 135.0, 9.5, Meio, 0.75); seg(p, &format!("{:.0}", num(i + 1)), x, 141.0, 19.0, Meio, &Seg { sombra: false, ..Seg::num(k) }); } }
+        else { seg(p, &format!("{:.0}%", num(0)), 90.0, 127.0, 21.0, Meio, &Seg { sombra: false, ..Seg::num(k) }); pilha(p, 25.0, 154.0, 132.0, 8.0, 10, n.nivel[0].x, k); }
+        brilho(p, v[0], v[1], v[2], v[3], z.reflexo); return;
+    }
+    pontos(p, [21.0, 19.0, 128.0, 112.0], t, n.arco, k); let x = 162.0; titulo(p, x, 24.0, 15.0, 196.0, false); sinal(p, &estado, x, 56.0, 11.5, Esq, 0.93); p.barra(x, 62.0, 196.0, 1.0, 0.0, rgb(k, 0.55));
+    if !on { sinal(p, &fora[1].to_uppercase(), x, 80.0, 11.5, Esq, 0.7); if !f.nome.is_empty() { pilha(p, x, 112.0, 196.0, 14.0, 12, 0.0, k); } }
+    else if f.lados() { for i in 0..3 { let x = x + 67.0 * i as f32; let s = f.partes[i].map_or("--".into(), |_| format!("{:.0}", num(i + 1))); sinal(p, ["ESQUERDO", "DIREITO", "ESTOJO"][i], x, 76.0, 10.0, Esq, 0.8); seg(p, &format!("{s:>3}"), x - 12.0, 82.0, 24.0, Esq, &Seg { fundo: 0.0, ..Seg::num(k) }); pilha(p, x, 114.0, 62.0, 11.0, 5, n.nivel[i + 1].x, k); } }
+    else if f.geral.is_some() { seg(p, &format!("{:>3.0}", num(0)), x, 70.0, 36.0, Esq, &Seg::num(k)); letra(p, "%", x + 86.0, 106.0, 22.0, Semi, Esq, k, tinta, 0.0); if f.baixa() { sinal(p, "BATERIA FRACA", 358.0, 104.0, 10.5, Dir, 0.93); } pilha(p, x, 113.0, 196.0, 14.0, 12, n.nivel[0].x, k); }
+    brilho(p, v[0], v[1], v[2], v[3], z.reflexo);
 }
 
 // ---------- som de carro ----------

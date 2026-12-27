@@ -2,6 +2,7 @@
 //! Cores e proporções conferidas nas telas originais (Data/Hora, CD Player) e no 98.css (MIT). Tudo é desenhado por código.
 use crate::ia::{self, Ia, Leitura, DEEPSEEK, NIA, NOMES_IA};
 use crate::config::*;
+use crate::{estojo::Cena, fone::{Fone, BAIXA}};
 use crate::musica::{Tocando, CAPA};
 use crate::pincel::{rgb, Lado::{self, *}, Peso::{self, *}, Pincel};
 use crate::widgets::*;
@@ -40,7 +41,7 @@ pub fn desfolha(agora: u32) -> bool { FOLHA.0.load(Relaxed) != 0 && agora.wrappi
 pub fn solta() -> bool { APERTO.swap(0, Relaxed) != 0 }
 
 pub fn tam(i: usize, c: &Config) -> (f32, f32) {
-    match i { RELOGIO => [(330.0, 150.0), (330.0, 156.0), (224.0, 224.0)][c.e(ROSTO) as usize], CALENDARIO => (380.0, 188.0), MUSICA => [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)][c.e(PLAYER) as usize], CLAUDE => (380.0, if ia::ias(c).count() == 0 { 88.0 } else { blocos_ia(c).1 }),
+    match i { RELOGIO => [(330.0, 150.0), (330.0, 156.0), (224.0, 224.0)][c.e(ROSTO) as usize], CALENDARIO => (380.0, 188.0), MUSICA => [(380.0, 176.0), (380.0, 88.0), (248.0, 350.0)][c.e(PLAYER) as usize], CLAUDE => (380.0, if ia::ias(c).count() == 0 { 88.0 } else { blocos_ia(c).1 }), FONE => (380.0, 164.0),
         _ => { let n = discos(c).count() as f32; (380.0, if n > 0.0 { topo(c) + n * LINHA + 8.0 } else if topo(c) > 60.0 { 114.0 } else { 88.0 }) } }
 }
 const LINHA: f32 = 36.0;
@@ -286,6 +287,27 @@ pub fn limites(p: &mut Pincel, s: &Leitura, c: &Config) {
         let Some(q) = aneis[k] else { continue }; visor(p, i, q, 46.0); let m = i.linhas.len() as f32; let passo = if m > 3.0 { 23.3 } else { 26.0 }; let topo = q[1] - 46.0 + (92.0 - passo * (m - 1.0) - 22.0) / 2.0;
         for (z, l) in i.linhas.iter().enumerate() { let y = topo + passo * z as f32; letra(p, l.nome, 112.0, y + 14.8, 12.0, Normal, Esq, PRETO, 60.0); campo(p, 170.0, y, 200.0, 22.0, BRANCO); let w = letra(p, &l.valor, 176.0, y + 15.2, 12.0, if l.ponto < 2 { Forte } else { Normal }, Esq, PRETO, 0.0); let cabe = letra(p, &l.lado, -900.0, y, 12.0, Normal, Esq, PRETO, 0.0) <= 182.0 - w; letra(p, if cabe { &l.lado } else { l.lado.split(" · ").next().unwrap_or("") }, 364.0, y + 15.2, 12.0, Normal, Dir, if l.alerta { AMBAR } else { PRETO }, 182.0 - w); }
     }
+}
+
+/// O fone, com a cena em pontos graúdos e poucas cores, num visor; a janela tem barra de estado, como as do Explorer.
+pub fn fone(p: &mut Pincel, f: &Fone, n: &Cena, c: &Config) {
+    let (l, a) = crate::widgets::tam(FONE, c); janela(p, FONE, l, a, "Fone Bluetooth", c, false); let cor = CORES[c.e(COR) as usize].1; let quad = c.quadrado(FONE); const AMBAR: u32 = 0xa04000; let nome = if f.nome.is_empty() { "Fone Bluetooth" } else { &f.nome };
+    let v = if quad { [10.0, 29.0, 160.0, 88.0] } else { [10.0, 30.0, 144.0, 102.0] }; let q = campo(p, v[0], v[1], v[2], v[3], 0x008080); let u = 2 * u(p); let (w, h) = (((q[2] - q[0]) / u) as usize, ((q[3] - q[1]) / u) as usize);
+    // a animação anda aos pulos, como tudo naquela época
+    let t = (n.t * crate::carro::PULOS).round() / crate::carro::PULOS; let d = crate::estojo::desenha(t, n.luz(), n.arco, w, h, h as f32 / 6.3, true);
+    for (j, x) in d.chunks(4).enumerate() { if x[3] < 128 { continue; } let (i, j) = ((j % w) as i32, (j / w) as i32); let k = 255.0 / x[3] as f32; let c = [x[2] as f32 * k / 255.0, x[1] as f32 * k / 255.0, x[0] as f32 * k / 255.0, 1.0]; let (a, b) = (q[0] + i * u, q[1] + j * u); for y in b..b + u { for x in a..a + u { p.poe(x, y, c, 1.0); } } }
+    trama(p, q); let on = f.conectado; let fora = sem_fone(f); let por = |i: usize| format!("{:.0}%", n.nivel[i].x.clamp(0.0, 1.0) * 100.0); let tinta = |v: Option<u8>| if v.is_some_and(|v| v <= BAIXA) { AMBAR } else { cor }; let escuro = |v: Option<u8>| if v.is_some_and(|v| v <= BAIXA) { AMBAR } else { PRETO };
+    if quad {
+        letra(p, nome, 90.0, 132.0, 12.0, Forte, Meio, PRETO, 164.0); if !on { letra(p, &fora[0], 90.0, 149.0, 12.0, Normal, Meio, PRETO, 164.0); letra(p, &fora[1], 90.0, 165.0, 12.0, Normal, Meio, PRETO, 164.0); return; }
+        if f.lados() { let t: Vec<String> = (0..3).filter(|i| f.partes[*i].is_some()).map(|i| format!("{} {}", ["E:", "D:", "Estojo:"][i], por(i + 1))).collect(); let m = t.len(); letra(p, &t[..m.min(2)].join("   "), 90.0, 149.0, 12.0, Normal, Meio, if f.baixa() { AMBAR } else { PRETO }, 164.0); if m > 2 { letra(p, &t[2], 90.0, 165.0, 12.0, Normal, Meio, PRETO, 164.0); } }
+        else if f.geral.is_some() { blocos(p, 10.0, 143.0, 122.0, 18.0, 0.0, n.nivel[0].x, tinta(f.geral)); letra(p, &por(0), 170.0, 156.6, 12.0, Normal, Dir, escuro(f.geral), 0.0); } else { letra(p, "Conectado", 90.0, 149.0, 12.0, Normal, Meio, PRETO, 0.0); } return;
+    }
+    letra(p, nome, 164.0, 43.0, 12.0, Forte, Esq, PRETO, 206.0);
+    let linhas: Vec<(&str, usize, Option<u8>)> = if f.lados() { vec![("Esquerdo:", 1, f.partes[0]), ("Direito:", 2, f.partes[1]), ("Estojo:", 3, f.partes[2])] } else { vec![("Bateria:", 0, f.geral)] };
+    if on { for (i, (r, k, v)) in linhas.iter().enumerate() { let y = if linhas.len() == 1 { 74.0 } else { 54.0 + 26.0 * i as f32 }; letra(p, r, 164.0, y + 13.4, 12.0, Normal, Esq, PRETO, 0.0); blocos(p, 224.0, y, 108.0, 18.0, 0.0, n.nivel[*k].x, tinta(*v)); letra(p, &if v.is_some() { por(*k) } else { "--".into() }, 370.0, y + 13.4, 12.0, Normal, Dir, escuro(*v), 0.0); } }
+    else { for (i, t) in fora.iter().enumerate() { letra(p, t, 164.0, 76.0 + 18.0 * i as f32, 12.0, Normal, Esq, PRETO, 206.0); } }
+    let (lugar, som) = (r(p, 5.0, 138.0, 246.0, 21.0), r(p, 253.0, 138.0, 122.0, 21.0)); relevo(p, lugar, RASO); relevo(p, som, RASO); letra(p, if on { "Conectado" } else if f.nome.is_empty() { "Nenhum fone" } else { "Desconectado" }, 12.0, 152.6, 12.0, Normal, Esq, PRETO, 0.0);
+    letra(p, &if on && f.carga[2] { "Estojo carregando".to_string() } else if on && f.baixa() { "Bateria fraca".into() } else { "Bluetooth".into() }, 260.0, 152.6, 12.0, Normal, Esq, PRETO, 110.0);
 }
 
 /// Reduz uma imagem às cores de um monitor de 256 cores, com a trama da época.

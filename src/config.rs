@@ -1,5 +1,5 @@
 //! Preferências em texto simples (gota.cfg), ao lado do executável. Cada tema guarda os próprios ajustes de aparência.
-use crate::widgets::{CLAUDE, MUSICA, N, RELOGIO};
+use crate::widgets::{CLAUDE, FONE, MUSICA, N, RELOGIO};
 use std::path::PathBuf;
 
 /// Uma opção numérica: nome no arquivo, valor máximo e padrão em cada tema.
@@ -58,10 +58,11 @@ pub const FOCO: usize = 14;    // quem manda no anel: 0 = a semana, 1 = as 5 hor
 // no Painel, o quadrado mostra um de cada vez e o clique troca
 pub const MOSTRADOR: usize = 15;
 pub const TANQUE: usize = 16;
-pub const NG: usize = 17;
+pub const AVISA_FONE: usize = 17;   // cartão quando o fone conecta ou cai
+pub const NG: usize = 18;
 const GERAL: [Opcao; NG] = [("bolhas", 2, [0; NT]), ("doze_horas", 1, [0; NT]), ("traco", 2, [2; NT]), ("data", 1, [1; NT]), ("escondido", 1, [0; NT]), ("avisos", 1, [1; NT]),
     ("processador", 1, [1; NT]), ("placa_de_video", 1, [1; NT]), ("memoria", 1, [1; NT]), ("temperaturas", 1, [1; NT]), ("anel_do_claude", 2, [0; NT]),
-    ("ia_claude", 1, [1; NT]), ("ia_codex", 1, [0; NT]), ("ia_deepseek", 1, [0; NT]), ("ia_foco", 1, [0; NT]), ("mostrador", 8, [0; NT]), ("tanque", 2, [0; NT])];
+    ("ia_claude", 1, [1; NT]), ("ia_codex", 1, [0; NT]), ("ia_deepseek", 1, [0; NT]), ("ia_foco", 1, [0; NT]), ("mostrador", 8, [0; NT]), ("tanque", 2, [0; NT]), ("avisa_fone", 1, [1; NT])];
 
 #[derive(Clone, PartialEq)]
 pub struct Config { pub tema: u8, pub est: [[u8; NE]; NT], pub ger: [u8; NG], pub pos: [Option<(f32, f32)>; N],
@@ -76,7 +77,9 @@ pub struct Config { pub tema: u8, pub est: [[u8; NE]; NT], pub ger: [u8; NG], pu
     /// Versão que o usuário escolheu pular.
     pub pula: String,
     /// Discos no widget de desempenho, um bit por letra (A = 1).
-    pub discos: u32 }
+    pub discos: u32,
+    /// Tipo escolhido à mão para cada fone (fone::numero): 1 = fone de ouvido, 2 = headphone. Quem não está aqui é reconhecido sozinho.
+    pub fones: Vec<(u32, u8)> }
 
 /// O tema pelo nome usado no arquivo e na linha de comando.
 pub fn tema_de(n: &str) -> u8 { TEMAS.iter().position(|t| *t == n).unwrap_or(0) as u8 }
@@ -85,7 +88,7 @@ fn arquivo() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_
 impl Config {
     pub fn padrao() -> Self {
         let mut ger = GERAL.map(|o| o.2[0]); let (claude, codex) = (crate::claude::existe(), crate::ia::tem_codex()); ger[IA] = (claude || !codex) as u8; ger[IA + crate::ia::CODEX] = codex as u8;
-        Self { tema: LIQUID, est: std::array::from_fn(|t| ESTILO.map(|o| o.2[t])), ger, pos: [None; N], tamanho: [1; N], formato: [0; N], escala: [0.0; N], altura: [0.0; N], ligado: std::array::from_fn(|i| i != CLAUDE || claude || codex), pula: String::new(), discos: 0 }
+        Self { tema: LIQUID, est: std::array::from_fn(|t| ESTILO.map(|o| o.2[t])), ger, pos: [None; N], tamanho: [1; N], formato: [0; N], escala: [0.0; N], altura: [0.0; N], ligado: std::array::from_fn(|i| match i { CLAUDE => claude || codex, FONE => crate::fone::tem(), _ => true }), pula: String::new(), discos: 0, fones: vec![] }
     }
     /// Ajuste de aparência do tema em uso.
     pub fn e(&self, i: usize) -> u8 { self.est[self.tema as usize][i] }
@@ -109,8 +112,10 @@ impl Config {
     pub fn estilo(&mut self, i: usize, v: u8) { self.est[self.tema as usize][i] = v; if i == PLAYER { self.formato[MUSICA] = 0; } }
     /// Mostra ou tira um disco (0 = A) do widget de desempenho, até o limite que cabe nele.
     pub fn troca_disco(&mut self, i: u8) { let b = 1 << i; if self.discos & b != 0 || (self.discos.count_ones() as usize) < crate::widgets::MAX_DISCOS { self.discos ^= b; } }
+    /// Guarda o tipo de um fone; 0 volta ao reconhecimento. Lembra os últimos dezesseis.
+    pub fn tipo_fone(&mut self, id: u32, t: u8) { self.fones.retain(|x| x.0 != id); if t > 0 { if self.fones.len() >= 16 { self.fones.remove(0); } self.fones.push((id, t)); } }
     /// Aparência do tema atual de volta ao original; posições e widgets ligados ficam.
-    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.tema as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS, ANEL, IA, IA + 1, IA + 2, FOCO, MOSTRADOR, TANQUE] { self.ger[i] = g[i]; } }
+    pub fn restaura(&mut self) { let p = Self::padrao(); let t = self.tema as usize; self.est[t] = p.est[t]; let g = self.ger; self.ger = p.ger; for i in [ESCONDIDO, AVISOS, PROC, VIDEO, MEMO, GRAUS, ANEL, IA, IA + 1, IA + 2, FOCO, MOSTRADOR, TANQUE, AVISA_FONE] { self.ger[i] = g[i]; } }
 
     pub fn le() -> Self { let mut c = Self::padrao(); c.aplica(&std::fs::read_to_string(arquivo()).unwrap_or_default()); c }
     pub fn aplica(&mut self, texto: &str) {
@@ -120,6 +125,7 @@ impl Config {
             if k == "tema" { self.tema = tema_de(v); }
             else if k == "pula" { self.pula = v.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(20).collect(); }
             else if k == "discos" { self.discos = v.bytes().filter(u8::is_ascii_alphabetic).fold(0, |m, l| m | 1 << (l.to_ascii_uppercase() - b'A')); }
+            else if let Some(i) = k.strip_prefix("fone_").and_then(|i| u32::from_str_radix(i, 16).ok()) { if let Some(t) = v.parse::<u8>().ok().filter(|t| matches!(t, 1 | 2)) { self.tipo_fone(i, t); } }
             else if let Some(i) = GERAL.iter().position(|o| o.0 == k) { num(&GERAL[i], &mut self.ger[i]); }
             else if let Some((t, n)) = k.split_once('.') {
                 if let (Some(t), Some(i)) = (TEMAS.iter().position(|x| *x == t), ESTILO.iter().position(|o| o.0 == n)) { num(&ESTILO[i], &mut self.est[t][i]); }
@@ -141,6 +147,7 @@ impl Config {
         for (o, v) in GERAL.iter().zip(&self.ger) { s += &format!("{}={v}\n", o.0); }
         s += &format!("discos={}\n", (0..26u8).filter(|i| self.discos >> i & 1 == 1).map(|i| (b'A' + i) as char).collect::<String>());
         if !self.pula.is_empty() { s += &format!("pula={}\n", self.pula); }
+        for (i, t) in &self.fones { s += &format!("fone_{i:08x}={t}\n"); }
         for t in 0..NT { for (o, v) in ESTILO.iter().zip(&self.est[t]).take(if t == PAINEL as usize { NE } else { LUZES }) { s += &format!("{}.{}={v}\n", TEMAS[t], o.0); } }
         for i in 0..N { s += &format!("tamanho{i}={}\n", self.tamanho[i]); if i != RELOGIO { s += &format!("formato{i}={}\n", self.formato[i]); } if let Some((x, y)) = self.pos[i] { s += &format!("widget{i}={},{x:.0},{y:.0}\n", self.ligado[i] as u8); } if self.escala[i] > 0.0 { s += &format!("escala{i}={:.3}\n", self.escala[i]); } if self.altura[i] > 0.0 { s += &format!("altura{i}={:.0}\n", self.altura[i]); } }
         s

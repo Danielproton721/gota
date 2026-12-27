@@ -5,7 +5,7 @@ O lado de dentro: uso em detalhe, instalador, atualização e compilação. A ap
 ## Uso
 
 - **Arrastar**: move o widget. Perto de outro, os dois se fundem; ao soltar, ele encaixa no alinhamento do vizinho.
-- **Clicar**: solta bolhas. No widget de música, os botões controlam o player.
+- **Clicar**: solta bolhas. No widget de música, os botões controlam o player; no do fone, o estojo abre de novo.
 - **No tema Windows 98**: o × do título esconde o widget e o ? abre o painel. No calendário, as setas trocam o mês e o ano, e o dia grande volta para hoje.
 - **No tema Painel**: gire o botão do rádio, ou role a roda do mouse sobre ele, para mudar o volume do Windows. RPT repete e RDM embaralha, se o player aceitar. No 1×1 do desempenho e dos limites, um clique troca o mostrador.
 - **Botão direito** no widget, ou o ícone da gota na bandeja: menu rápido, com esconder um ou todos os widgets, atualizações e novidades.
@@ -42,6 +42,15 @@ Nada é consultado na internet, então vale o último uso neste PC. Se a janela 
 não aparece na tela, não vai para o `gota.cfg` e não segue redirecionamento. *Tirar chave* e o desinstalador a apagam.
 
 O texto das conversas não é guardado nem enviado, e as credenciais do Claude e do Codex nunca são abertas.
+
+**Fone Bluetooth.** O nome, a conexão e a bateria são os que o Windows já guarda de cada aparelho pareado, lidos uma vez por segundo com o widget ligado. É o mesmo número de *Configurações > Bluetooth*: em muitos fones ele anda de dez em dez e demora um pouco para mudar.
+
+*Cada lado e o estojo.* Os AirPods, os Beats e muitos parecidos anunciam essas cargas por Bluetooth de baixa energia, num aviso aberto que qualquer aparelho por perto recebe. O Gota só escuta, sem se conectar a nada: 6 segundos a cada meio minuto, com o fone conectado e o widget à vista. Se o fone não anuncia, as tentativas passam a uma a cada 5 minutos.
+O aviso não diz de quem é, então ele só vale se vier de perto e combinar com o modelo do fone pareado ou, sem o modelo, com a bateria que o Windows mostra. Assim o fone de quem está ao lado fica de fora.
+
+*Headphone ou fone de ouvido.* O Bluetooth não conta: os dois se apresentam do mesmo jeito. Nos da Apple e da Beats o Gota decide pelo modelo; nos outros, pelo nome (WH-1000XM4 é headphone, Galaxy Buds é fone de ouvido). Sem pista, mostra fone de ouvido. A escolha feita em *Tipo de fone*, no botão direito, vale para aquele aparelho e fica no `gota.cfg` com um número calculado a partir do endereço, não com o endereço.
+
+*O desenho.* Fone, estojo e headphone são descritos por fórmulas de distância e desenhados na hora, sem nenhuma imagem no app. Parados, ficam guardados e não custam nada.
 
 **Atrás dos programas.** Os widgets ficam logo acima da janela dos ícones e abaixo de todo o resto. A ordem é conferida a cada segundo e a cada troca de programa: descer é na hora, e subir junto com a área de trabalho (Win+D) espera 0,12 s, porque um clique nela pode trazê-la para a frente por um instante.
 O Windows não deixa um programa comum se encaixar atrás da janela de outro aberto como administrador, como fazem algumas docas. Nesse caso o Gota se encaixa pela própria área de trabalho.
@@ -101,6 +110,9 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 | `src/sensores.rs` | uso, temperaturas e discos, numa tarefa separada |
 | `src/ia.rs` | o widget de limites: Codex, DeepSeek, a conta do ritmo e a tarefa que lê tudo |
 | `src/claude.rs` | estado, contexto, tokens e limite do Claude Code |
+| `src/fone.rs` | o fone Bluetooth: qual é, de que tipo, se está conectado e quanta bateria tem |
+| `src/estojo.rs` | o fone, o estojo e o headphone em 3D, e a animação deles |
+| `src/cartao.rs` | o aviso no canto da tela quando o fone conecta ou cai |
 | `src/widgets.rs` | o conteúdo e os estilos de cada widget |
 | `src/config.rs` | todas as opções, com os padrões de cada tema |
 | `src/painel.rs` | painel de personalização |
@@ -120,6 +132,7 @@ O caminho da pasta `target` precisa ser curto; se passar de 260 caracteres, use 
 - `--ensaio "painel|toque:x0,y0,x1,y1"` clica no painel fora da tela; `--fotos-painel` e `--fotos-instalador <pasta>` gravam as telas.
 - `gota.exe --sensores` escreve no terminal o que o PC entrega: uso, temperaturas e discos.
 - `gota.exe --ia` escreve no terminal o que o widget de limites lê, e quanto tempo leva.
+- `gota.exe --fone` escreve no terminal os fones pareados e o que eles anunciam, por 20 segundos; `--fotos-fone <pasta>` grava os desenhos.
 - `gota.exe --som` mostra por três segundos o volume e as barras que o tema Painel lê.
 - `GOTA_LOG=1` mostra os quadros por segundo; `GOTA_SEMPRE=1` desliga a pausa automática, para medir.
 

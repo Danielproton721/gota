@@ -61,12 +61,21 @@ impl Pele {
     }
     /// A peça de plástico preto do Painel, vazia.
     pub fn peca(&self, l: f32, a: f32, e: f32) -> Pincel { let mut p = Pincel::novo(l, a, e); p.memoria = true; p.placa = true; carro::corpo(&mut p, 0.0, 0.0, l, a, 14.0); p }
+    /// A placa preta de cantos redondos, vazia.
+    pub fn lisa(&self, l: f32, a: f32, e: f32, raio: f32) -> Pincel {
+        let mut p = Pincel::novo(l, a, e); p.memoria = true; p.forma_cor(l / 2.0, a / 2.0, l / 2.0, a / 2.0, |x, y| { let k = 0.085 - 0.022 * (y / a + 0.5); let mut c = [k, k, k + 0.004]; ui::moldura(x, y, l / 2.0, a / 2.0, raio, &mut c); (ret(x, y, l / 2.0, a / 2.0, raio), [c[0], c[1], c[2], 1.0]) }); p
+    }
+    /// Vidro escuro do Vista, com o reflexo em diagonal: o fundo dos avisos pequenos.
+    pub fn escura(&self, l: f32, a: f32, e: f32) -> Pincel {
+        let mut p = Pincel::novo(l, a, e); p.memoria = true; p.forma_cor(l / 2.0, a / 2.0, l / 2.0, a / 2.0, |x, y| {
+            let (u, v) = (x + l / 2.0, y + a / 2.0); let d = ret(x, y, l / 2.0, a / 2.0, 9.0); let mut c = mix(c3(0x2a3c42), c3(0x0e181b), (v / a).powf(0.8)); if v < a * 0.46 { c = mix(c, [1.0; 3], 0.11 * (1.0 - v / a)); }
+            let g = u - v * 0.7; c = mix(c, [1.0; 3], 0.07 * (suave(l * 0.52, l * 0.56, g) - suave(l * 0.70, l * 0.82, g))); if d > -1.0 { c = [0.03, 0.05, 0.06]; } else if d > -2.0 { c = mix(c, [1.0; 3], 0.42); } (d, [c[0], c[1], c[2], 0.94]) }); p
+    }
     /// O fundo do painel, com tudo o que não se mexe.
     pub fn painel(&self, l: f32, a: f32, e: f32) -> Pincel {
         if self.carro() { let mut p = self.peca(l, a, e); p.texto("Personalizar", 24.0, 42.0, 23.0, Semi, Esq, self.texto(), 0.0); return p; }
         if self.preta() {
-            let mut p = Pincel::novo(l, a, e); p.memoria = true; const RAIO: f32 = 32.0;
-            p.forma_cor(l / 2.0, a / 2.0, l / 2.0, a / 2.0, |x, y| { let k = 0.085 - 0.022 * (y / a + 0.5); let mut c = [k, k, k + 0.004]; ui::moldura(x, y, l / 2.0, a / 2.0, RAIO, &mut c); (ret(x, y, l / 2.0, a / 2.0, RAIO), [c[0], c[1], c[2], 1.0]) });
+            let mut p = self.lisa(l, a, e, 32.0);
             p.texto("Personalizar", 24.0, 42.0, 21.0, Semi, Esq, BRANCO, 0.0); return p;
         }
         let mut p = self.janela(l, a, e, "Personalizar o Gota", RODAPE); let (x, y, w, h, _) = self.previa();

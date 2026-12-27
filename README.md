@@ -113,6 +113,30 @@ Claude, Codex e DeepSeek num widget só: quanto do limite já foi, quando renova
 
 O Gota não abre as credenciais do Claude nem do Codex, não envia suas conversas e não tem ligação com nenhuma das três empresas. O limite do Claude vem do comando oficial `/usage`, que não gasta tokens.
 
+### Fone Bluetooth
+
+<p align="center">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/fone.webp"><img src="docs/fone-anda.webp" width="480" alt="Aviso no canto da tela: o estojo abre, os fones saem, e aparece a carga de cada lado e do estojo"></picture>
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/fone-liquid.webp" alt="Widget do fone no tema Liquid Glass, com três anéis: lado esquerdo, lado direito e estojo"></td>
+    <td width="50%"><img src="docs/fone-vista.webp" alt="Widget com um headphone no tema Windows Vista e a bateria em 80%"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/fone-98.webp" alt="Widget do fone numa janela do Windows 98, com três barras de bateria"></td>
+    <td><img src="docs/fone-painel.webp" alt="Widget com um headphone em pontos numa tela de cristal líquido, no tema Painel"></td>
+  </tr>
+</table>
+
+O fone conecta, sai do estojo na tela e mostra a bateria. Se ele cair, um aviso aparece no canto. Fone de ouvido e headphone têm desenhos diferentes.
+
+- **Cada lado e o estojo** aparecem nos AirPods e nos fones que anunciam a carga do mesmo jeito. Nos outros, vale a do fone inteiro, a mesma que o Windows mostra.
+- **O tipo** é reconhecido pelo modelo ou pelo nome do aparelho. Se vier errado, escolha em *Tipo de fone*, no botão direito. O aviso também se desliga ali.
+
+Tudo é lido no próprio PC, e nada é enviado.
+
 ### Tudo se ajusta no painel
 
 <table>
