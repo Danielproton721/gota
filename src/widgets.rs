@@ -321,7 +321,7 @@ pub fn com(c: Cor, a: f32) -> Cor { [c[0], c[1], c[2], c[3] * a.clamp(0.0, 1.0)]
 /// O que escrever embaixo do nome de um fone desligado.
 pub fn sem_fone(f: &Fone) -> [String; 2] { if f.nome.is_empty() { ["Nenhum fone pareado".into(), "Conecte um pelo Windows".into()] } else { ["Desconectado".into(), f.carga_geral().map_or(String::new(), |g| format!("Última carga: {g}%"))] } }
 /// Estojo pequeno, para o anel e a linha dele.
-fn estojinho(p: &mut Pincel, x: f32, y: f32, l: f32, cor: Cor) { let (hx, hy) = (l / 2.0, l * 0.37); p.forma(x, y, hx, hy, cor, |a, b| { let d = crate::pincel::ret(a, b, hx, hy, hy * 0.92); (d + l * 0.045).abs() - l * 0.045 }); p.barra(x - hx, y - hy * 0.42, l, l * 0.085, 0.0, cor); }
+fn estojinho(p: &mut Pincel, x: f32, y: f32, l: f32, cor: Cor) { let (hx, hy) = (l / 2.0, l * 0.37); p.forma(x, y, hx, hy, cor, |a, b| { let d = crate::pincel::ret(a, b, hx, hy, hy * 0.74); (d + l * 0.045).abs() - l * 0.045 }); p.barra(x - hx, y - hy * 0.46, l, l * 0.085, 0.0, cor); }
 fn relampago(p: &mut Pincel, x: f32, y: f32, h: f32, cor: Cor) { let v: Vec<(f32, f32)> = [(0.10, -0.5), (-0.30, 0.08), (-0.03, 0.08), (-0.10, 0.5), (0.30, -0.10), (0.03, -0.10), (0.10, -0.5)].iter().map(|q| (q.0 * h, q.1 * h)).collect(); p.forma(x, y, h * 0.35, h * 0.55, cor, |a, b| dentro(&v, a, b)); }
 /// A cena do fone à esquerda; à direita, o nome e a carga: a do conjunto ou, se o fone contar, a de cada lado e a do estojo.
 pub fn fone(p: &mut Pincel, f: &Fone, n: &Cena, c: &Config) {

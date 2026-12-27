@@ -1,3 +1,6 @@
+[1.12.1]
+- O fone e o estojo foram modelados de novo em 3D: sem borracha, com a saída de som oval, a pastilha de toque na haste e o estojo com dobradiça
+
 [1.12.0]
 - Widget novo, o do fone Bluetooth: ele conecta, sai do estojo na tela e mostra a bateria
 - Fone de ouvido e headphone têm desenhos diferentes; se o Gota errar o tipo, troque no botão direito

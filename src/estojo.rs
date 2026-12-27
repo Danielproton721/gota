@@ -15,28 +15,41 @@ fn gira(a: f32, b: f32, (s, c): (f32, f32)) -> (f32, f32) { (a * c - b * s, a * 
 /// União com a emenda amaciada.
 fn funde(a: f32, b: f32, k: f32) -> f32 { let h = (k - (a - b).abs()).max(0.0) / k; a.min(b) - h * h * k * 0.25 }
 fn capsula(p: V, a: V, b: V, r: f32) -> f32 { let (pa, ba) = (mais(p, a, -1.0), mais(b, a, -1.0)); let h = (vezes(pa, ba) / vezes(ba, ba)).clamp(0.0, 1.0); norma(mais(pa, ba, -h)) - r }
+/// Corte com a quina amaciada.
+fn corta(a: f32, b: f32, k: f32) -> f32 { -funde(-a, -b, k) }
 fn elipse(p: V, r: V) -> f32 { let q = [p[0] / r[0], p[1] / r[1], p[2] / r[2]]; let k = norma(q); let g = norma([q[0] / r[0], q[1] / r[1], q[2] / r[2]]); k * (k - 1.0) / g.max(1e-4) }
 
 /// De que é feito cada pedaço.
 #[derive(Clone, Copy, PartialEq)]
-enum Feito { Branco, Silicone, Grade, Metal, Dentro, Almofada, Luz }
+enum Feito { Branco, Vidro, Grade, Metal, Dentro, Almofada, Luz }
 
-/// Para onde aponta a ponta de borracha.
-const PONTA: V = [-0.80, 0.24, 0.55];
-/// O fone esquerdo, em centímetros; o direito é o mesmo no espelho.
+/// Os eixos da cabeça do fone: para onde sai o som (para dentro, para a frente e um pouco para baixo), o comprido da saída e o estreito.
+const SOM: V = [0.7234, -0.2894, 0.6269];
+const ALTO: V = [0.2187, 0.9572, 0.1895];
+const LADO: V = [-0.6549, 0.0, 0.7557];
+/// Centro da cabeça e eixo da haste, que fica atrás dela.
+const CABECA: V = [0.02, 0.80, 0.0];
+const HASTE: (f32, f32) = (-0.52, -0.45);
+/// Um ponto visto da cabeça: quanto anda para a saída de som, para o alto e para o lado.
+fn na_cabeca(p: V) -> V { let q = mais(p, CABECA, -1.0); [vezes(q, SOM), vezes(q, ALTO), vezes(q, LADO)] }
+/// O fone esquerdo, em centímetros; o direito é o mesmo no espelho. A cabeça é um ovo que afina até a saída, sem borracha.
 fn fone(p: V) -> f32 {
-    let corpo = elipse(mais(p, [-0.06, 0.82, 0.0], -1.0), [0.82, 0.74, 0.70]); let haste = capsula(p, [0.42, 0.50, -0.06], [0.50, -1.52, 0.04], 0.315); let d = funde(corpo, haste, 0.42);
-    let q = mais(p, [-0.06, 0.82, 0.0], -1.0); let h = vezes(q, PONTA); let r = norma(mais(q, PONTA, -h)); let ponta = (elipse([r, h - 0.96, 0.0], [0.52, 0.40, 0.52])).max(-(r.hypot(h - 1.46) - 0.23)); d.min(ponta).min((r - 0.33).max((h - 0.8).abs() - 0.25))
+    let [a, u, w] = na_cabeca(p); let s = suave(-0.45, 1.0, a); let ovo = elipse([a, u, w], [1.06, 0.87 * (1.0 - 0.22 * s), 0.84 * (1.0 - 0.55 * s)]);
+    let cabeca = corta(ovo, a - 0.80, 0.10).max(-(((u / 0.40).hypot(w / 0.20) - 1.0) * 0.20).max(0.73 - a));
+    let (x, z) = (p[0] - HASTE.0, p[2] - HASTE.1); let y = (p[1] - 0.92).max(0.0); let haste = corta((x * x + z * z + y * y).sqrt() - (0.322 + 0.018 * p[1]), -1.78 - p[1], 0.10); funde(cabeca, haste, 0.22) * 0.94
 }
 fn feito_fone(p: V) -> Feito {
-    let q = mais(p, [-0.06, 0.82, 0.0], -1.0); let h = vezes(q, PONTA); let r = norma(mais(q, PONTA, -h)); if h > 0.76 && r < 0.56 { return if h > 1.18 && r < 0.20 { Feito::Grade } else { Feito::Silicone }; }
-    if p[1] < -1.60 { return Feito::Metal; } let (a, b) = ((p[0] - 0.30) / 0.30, (p[1] - 1.12) / 0.125); if p[2] > 0.2 && a * a + b * b < 1.0 { return Feito::Grade; } Feito::Branco
+    let [a, u, w] = na_cabeca(p); if a > 0.62 && (u / 0.40).hypot(w / 0.20) < 1.04 { return Feito::Grade; } if p[1] < -1.68 { return Feito::Metal; }
+    // a pastilha escura fica do lado de fora da haste, de costas para a saída de som
+    let (x, z) = (p[0] - HASTE.0, p[2] - HASTE.1); if z * 0.655 + x * 0.756 < -0.12 && (x * 0.655 - z * 0.756).hypot(((p[1] - 0.58).abs() - 0.29).max(0.0)) < 0.180 { return Feito::Vidro; }
+    if p[2] > 0.3 && (p[0] + 0.10).hypot(p[1] - 1.22) < 0.050 { return Feito::Grade; } Feito::Branco
 }
-/// O estojo: placa bem arredondada, cortada em base e tampa.
-const CORTE: f32 = 0.92;
-fn casca(p: V) -> f32 { let (hx, hy, r) = (3.0, 2.26, 2.0); let (a, b) = (p[0].abs() - hx + r, p[1].abs() - hy + r); let d = a.max(0.0).hypot(b.max(0.0)) + a.max(b).min(0.0) - r; let m = 0.96; let (u, v) = (d + m, p[2].abs() - 1.08 + m); u.max(0.0).hypot(v.max(0.0)) + u.max(v).min(0.0) - m }
-fn base(p: V) -> f32 { let d = casca(p).max(p[1] - CORTE + 0.015); let poco = capsula([p[0].abs(), p[1], p[2]], [1.22, 2.2, 0.0], [1.30, -0.9, 0.0], 0.90); d.max(-poco) }
-fn tampa(p: V, g: (f32, f32)) -> f32 { let (y, z) = gira(p[1] - CORTE, p[2] + 0.92, g); let q = [p[0], y + CORTE, z - 0.92]; let d = casca(q); d.max(CORTE + 0.015 - q[1]).max(-(d + 0.22)) }
+/// O estojo: placa de lados retos, com os cantos de baixo maiores, cortada em base e tampa.
+const CORTE: f32 = 1.20;
+fn casca(p: V) -> f32 { let r = if p[1] > 0.0 { 1.45 } else { 1.90 }; let (a, b) = (p[0].abs() - 3.0 + r, p[1].abs() - 2.25 + r); let (i, j) = (a.max(0.0).powi(2), b.max(0.0).powi(2)); let q = ((i + j).sqrt() + (i * i + j * j).sqrt().sqrt()) * 0.5; let d = q + a.max(b).min(0.0) - r; let m = 0.82; let (u, v) = (d + m, p[2].abs() - 1.08 + m); u.max(0.0).hypot(v.max(0.0)) + u.max(v).min(0.0) - m }
+fn dobradica(p: V) -> f32 { let q = [p[0].abs() - 1.25, (p[1] - CORTE - 0.06).abs() - 0.15, (p[2] + 0.80).abs() - 0.07]; norma(q.map(|v| v.max(0.0))) + q[0].max(q[1]).max(q[2]).min(0.0) - 0.03 }
+fn base(p: V) -> f32 { let d = casca(p).max(p[1] - CORTE + 0.015); let poco = capsula([p[0].abs(), p[1], p[2]], [1.32, 2.2, 0.0], [1.34, -0.9, 0.0], 0.95); d.max(-poco).min(dobradica(p)) }
+fn tampa(p: V, g: (f32, f32)) -> f32 { let (y, z) = gira(p[1] - CORTE, p[2] + 0.92, g); let q = [p[0], y + CORTE, z - 0.92]; let d = casca(q); d.max(CORTE + 0.015 - q[1]).max(-(d + 0.20)) }
 
 /// O headphone: duas conchas ovais com almofada, hastes de metal e o arco. `g` é o giro das conchas, que deitam para guardar.
 fn concha(p: V, g: (f32, f32)) -> V { let (x, z) = gira(p[0].abs() - 2.12, p[2], g); [x, p[1] + 1.25, z] }
@@ -56,11 +69,11 @@ fn feito_headphone(p: V, g: (f32, f32)) -> Feito {
 struct Pose { /** O headphone: lugar, tamanho, para onde olha e o giro das conchas. */ arco: Option<(V, f32, (f32, f32), (f32, f32))>, estojo: Option<(V, f32, f32)>, abre: (f32, f32), fones: Option<[(V, f32, (f32, f32), (f32, f32)); 2]>, luz: V }
 /// `t`: de 0, estojo fechado, a 1, fones para fora. O headphone acorda: as conchas viram para a orelha enquanto ele dá uma volta e chega perto.
 fn pose(t: f32, luz: V, arco: bool) -> Pose {
-    let t = t.clamp(0.0, 1.0); if arco { let (vira, volta) = (suave(0.06, 0.62, t), suave(0.10, 1.0, t)); let g = (vira - 1.0) * std::f32::consts::FRAC_PI_2; return Pose { arco: Some(([0.0, -0.12 - 0.10 * (1.0 - volta), 0.0], 0.90 + 0.12 * volta, (volta * (std::f32::consts::TAU - 0.66)).sin_cos(), g.sin_cos())), estojo: None, abre: (0.0, 1.0), fones: None, luz }; } let (sobe, voa) = (suave(0.20, 0.58, t), suave(0.46, 1.0, t)); let some = suave(0.52, 0.80, t); let g = suave(0.03, 0.34, t) * 1.75;
-    let y = -0.95 * suave(0.03, 0.40, t) - 1.5 * voa; let estojo = (some < 0.999).then_some(([0.0, y, -3.4 * voa], 1.0, 1.0 - some));
+    let t = t.clamp(0.0, 1.0); if arco { let (vira, volta) = (suave(0.06, 0.62, t), suave(0.10, 1.0, t)); let g = (vira - 1.0) * std::f32::consts::FRAC_PI_2; return Pose { arco: Some(([0.0, -0.12 - 0.10 * (1.0 - volta), 0.0], 0.90 + 0.12 * volta, (volta * (std::f32::consts::TAU - 0.66)).sin_cos(), g.sin_cos())), estojo: None, abre: (0.0, 1.0), fones: None, luz }; } let (sobe, voa) = (suave(0.20, 0.56, t), suave(0.42, 1.0, t)); let some = suave(0.52, 0.80, t); let g = suave(0.03, 0.34, t) * 1.75;
+    let y = -1.10 * suave(0.03, 0.40, t) - 1.5 * voa; let estojo = (some < 0.999).then_some(([0.0, y, -3.4 * voa], 1.0, 1.0 - some));
     let fones = (t > 0.12).then(|| [-1.0f32, 1.0].map(|l| {
-        let (x0, y0) = (1.26, -0.42 + y + 2.75 * sobe); let (x, y) = (x0 + (1.48 - x0) * voa, y0 + (0.16 - y0) * voa); let k = 0.90 + 0.62 * voa;
-        let gy = -0.35 + voa * (std::f32::consts::TAU + 0.10); ([l * x, y, 0.4 * sobe + 1.6 * voa], k, (gy * -l).sin_cos(), (0.10 * voa * -l).sin_cos())
+        let (x0, y0) = (1.32, 0.10 + y + 2.55 * sobe); let (x, y) = (x0 + (1.40 - x0) * voa + 0.30 * (std::f32::consts::PI * voa).sin(), y0 + (0.18 - y0) * voa); let k = 1.0 + 0.60 * voa;
+        let gy = -0.35 + voa * (std::f32::consts::TAU + 0.10); ([l * x, y, 0.4 * sobe + 1.6 * voa], k, (gy * -l).sin_cos(), (0.13 * voa * l).sin_cos())
     }));
     Pose { arco: None, estojo, abre: g.sin_cos(), fones, luz }
 }
@@ -86,12 +99,12 @@ impl Pose {
     fn cor(&self, p: V, n: V, qual: u8, fecha: f32) -> [f32; 4] {
         let (feito, alfa) = match qual {
             0 | 1 => { let (o, k, a) = self.estojo.unwrap(); let q = mais(p, o, -1.0); let q = [q[0] / k, q[1] / k, q[2] / k]; let dentro = if qual == 0 { casca(q) < -0.06 && q[1] < CORTE - 0.05 } else { let (y, z) = gira(q[1] - CORTE, q[2] + 0.92, self.abre); casca([q[0], y + CORTE, z - 0.92]) < -0.1 };
-                (if qual == 0 && q[2] > 0.5 && q[0].hypot(q[1] - 0.32) < 0.105 { Feito::Luz } else if dentro { Feito::Dentro } else { Feito::Branco }, a) }
+                (if qual == 0 && q[2] > 0.5 && q[0].hypot(((q[1] - 0.28).abs() - 0.13).max(0.0)) < 0.052 { Feito::Luz } else if qual == 0 && dobradica(q) < 0.02 { Feito::Metal } else if dentro { Feito::Dentro } else { Feito::Branco }, a) }
             4 => { let (q, _, g) = self.no_arco(p); (feito_headphone(q, g), 1.0) }
             _ => (self.fones.as_ref().map_or(Feito::Branco, |f| feito_fone(self.no_fone(p, qual as usize - 2, f))), 1.0),
         };
         const L: V = [-0.46, 0.70, 0.55]; const L2: V = [0.80, 0.10, 0.59]; let d = vezes(n, L).max(0.0); let d2 = vezes(n, L2).max(0.0); let h = um([L[0], L[1], L[2] + 1.0]); let brilho = vezes(n, h).max(0.0); let borda = (1.0 - n[2].max(0.0)).powi(3);
-        let luz = 0.56 + 0.40 * d + 0.12 * d2 + 0.10 * n[1]; let (tom, esp, pow): (V, f32, i32) = match feito { Feito::Branco => ([1.0, 1.0, 1.0], 0.32, 60), Feito::Silicone => ([0.86, 0.86, 0.87], 0.10, 12), Feito::Grade => ([0.20, 0.20, 0.21], 0.18, 20), Feito::Metal => ([0.66, 0.66, 0.67], 0.55, 30), Feito::Dentro => ([0.80, 0.80, 0.81], 0.05, 10), Feito::Almofada => ([0.46, 0.46, 0.47], 0.05, 8), Feito::Luz => return [self.luz[0], self.luz[1], self.luz[2], alfa] };
+        let luz = 0.60 + 0.38 * d + 0.12 * d2 + 0.10 * n[1]; let (tom, esp, pow): (V, f32, i32) = match feito { Feito::Branco => ([1.0, 1.0, 1.0], 0.32, 60), Feito::Vidro => ([0.07, 0.07, 0.075], 0.55, 50), Feito::Grade => ([0.20, 0.20, 0.21], 0.18, 20), Feito::Metal => ([0.66, 0.66, 0.67], 0.55, 30), Feito::Dentro => ([0.80, 0.80, 0.81], 0.05, 10), Feito::Almofada => ([0.46, 0.46, 0.47], 0.05, 8), Feito::Luz => return [self.luz[0], self.luz[1], self.luz[2], alfa] };
         let s = brilho.powi(pow) * esp; let k = luz * (0.50 + 0.50 * fecha) * (1.0 - 0.34 * borda); [(tom[0] * k * 1.06 + s).min(1.0), (tom[1] * k * 1.06 + s).min(1.0), (tom[2] * k * 1.07 + s).min(1.0), alfa]
     }
     /// Um raio reto, da frente para o fundo. `px` é o tamanho de um ponto da tela em centímetros: a borda sai dele, já macia.
@@ -125,7 +138,7 @@ pub fn poe(p: &mut Pincel, [x, y, l, a]: [f32; 4], s: f32, n: &Cena) {
     let (w, h) = ((l * p.e).round() as usize, (a * p.e).round() as usize); let fim = t <= 0.0 || t >= 1.0; let s = s * p.e; let k = (t.to_bits(), s.to_bits(), w, h, luz.map(f32::to_bits), parado, n.arco);
     let d = FEITAS.with(|f| { let mut f = f.borrow_mut(); if let Some(v) = f.iter().find(|v| v.0 == k) { return v.1.clone(); }
         // andando, um desenho muito grande sai em menos pontos e é esticado: ninguém vê, e o PC não sofre
-        let d = if parado || s <= 27.0 { desenha(t, luz, n.arco, w, h, s, parado) } else { let q = 25.0 / s; let (m, o) = ((w as f32 * q).round() as usize, (h as f32 * q).round() as usize); estica(&desenha(t, luz, n.arco, m, o, s * m as f32 / w as f32, false), m, o, w, h) };
+        let d = if parado || s <= 23.0 { desenha(t, luz, n.arco, w, h, s, parado) } else { let q = 22.0 / s; let (m, o) = ((w as f32 * q).round() as usize, (h as f32 * q).round() as usize); estica(&desenha(t, luz, n.arco, m, o, s * m as f32 / w as f32, false), m, o, w, h) };
         let d = std::rc::Rc::new(d); if fim { if f.len() >= 8 { f.remove(0); } f.push((k, d.clone())); } d });
     let (x0, y0) = ((x * p.e - w as f32 / 2.0).round() as i32 + p.ox, (y * p.e - h as f32 / 2.0).round() as i32 + p.oy); crate::carro::sobrepoe(p, &d, w, x0, y0, n.forca());
 }
